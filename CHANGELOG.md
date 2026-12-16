@@ -1,5 +1,18 @@
 # Changelog
 
+## v14.0: Endless mode, seeded maps, new garage
+- **Endless mode:**
+  - Endless waves that keep growing: more tanks, tougher, more accurate, more elites. Recon jeeps join from wave 2, artillery from wave 3, and every 5th wave has a boss.
+  - Enemies get your rough position every 2 s within 1600 px, but they need line of sight to shoot.
+  - Upgrades work as in Story. Clearing a wave refills your current HP section and gives 2 special shells. Beating a boss gives +1 life.
+  - Every 10 kills you can change your tank (C, or the CHANGE TANK button). You keep your upgrades, your position and your HP %.
+  - Your best wave is saved.
+- **Seeded maps:**
+  - Each map theme can be generated from a 6-character seed. The same seed always builds the same map, for co-op too.
+  - The garage has CLASSIC, RANDOM and SEED... buttons; click the seed to copy it. The co-op lobby has the same buttons.
+  - Enemies, kits and power-ups only spawn where you can drive to.
+- **Garage redesign:** map panel with a live preview (your spawn point blinks), theme arrows and seed controls; the tank cards are on the right.
+
 ## v13.9: installable app
 - Added an app manifest, icons and an offline cache, so the game can be installed from Chrome and played offline.
 

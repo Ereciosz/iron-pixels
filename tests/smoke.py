@@ -39,6 +39,28 @@ with sync_playwright() as pw:
     s0 = pg.evaluate(f'{G}.stats.shots'); pg.mouse.move(900, 360); pg.keyboard.press('Space'); pg.wait_for_timeout(300)
     check('player fires', pg.evaluate(f'{G}.stats.shots') > s0)
 
+    # seeded random maps: same seed -> same map, everything reachable, nothing inside walls
+    for th in ('meadow', 'winter', 'city', 'factory'):
+        r = pg.evaluate(f"""(() => {{ const G = {G}, k = '{th}~T3ST42'; G.buildWorld(k); const a = JSON.stringify(G.MAPS[k].walls) + JSON.stringify(G.MAPS[k].buildings);
+          delete G.MAPS[k]; G.buildWorld(k); const same = a === JSON.stringify(G.MAPS[k].walls) + JSON.stringify(G.MAPS[k].buildings);
+          G.deploy('medium'); const bad = G.enemies.filter(e => G.solids().some(o => G.sat(G.tankPoly(e), o.poly))).length;
+          let free = 0, reach = 0; for (let i = 0; i < G.NAV.length; i++) if (G.NAV[i] === 0) {{ free++; if (G.REACH[i]) reach++; }}
+          return {{ same, bad, n: G.enemies.length, reach: reach / free }}; }})()""")
+        check(f'seeded {th}: deterministic and playable', r['same'] and r['bad'] == 0 and r['n'] >= 9 and r['reach'] > 0.9, str(r))
+    pg.evaluate(f"{G}.buildWorld('meadow')")
+
+    # endless: waves, long-range awareness, tank change every 10 kills
+    pg.evaluate(f"{G}.startEndless('medium')"); pg.wait_for_timeout(4500)
+    r = pg.evaluate(f"(() => {{ const G = {G}; const al = G.enemies.filter(e => !e.dead), near = al.filter(e => Math.hypot(e.x - G.player.x, e.y - G.player.y) < 1500); return {{ wave: G.story.wave, n: al.length, near: near.length, aware: near.filter(e => e.ai.lastSeen).length }}; }})()")
+    check('endless: first wave hunts the player', r['wave'] == 1 and r['n'] >= 4 and r['aware'] == r['near'], str(r))
+    for _ in range(2):
+        pg.evaluate(f"(() => {{ const G = {G}; for (const e of G.enemies.slice()) if (!e.dead) G.kill(e); }})()"); pg.wait_for_timeout(7000)
+    pg.evaluate(f"(() => {{ const G = {G}; for (const e of G.enemies.slice()) if (!e.dead) G.kill(e); }})()"); pg.wait_for_timeout(200)
+    r = pg.evaluate(f"({{ wave: {G}.story.wave, kills: {G}.story.kills, swap: {G}.story.swapPending }})")
+    check('endless: waves advance, tank change unlocks', r['wave'] >= 3 and r['kills'] >= 10 and r['swap'] >= 1, str(r))
+    pg.evaluate(f"{G}.openSwapMenu()"); pg.wait_for_timeout(200); pg.keyboard.press('Digit1'); pg.wait_for_timeout(200)
+    check('endless: tank change works', pg.evaluate(f"{G}.story.cls") == 'light' and pg.evaluate(f"{G}.player.c.tag") == 'LT')
+
     # skills
     for cls, field in (('light', 'abT'), ('medium', 'repT'), ('heavy', 'fortT')):
         pg.evaluate(f"{G}.deploy('{cls}')"); pg.wait_for_timeout(2700); pg.keyboard.press('KeyE'); pg.wait_for_timeout(200)

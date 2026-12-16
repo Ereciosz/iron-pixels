@@ -28,7 +28,9 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
   - About 1 in 5 gun tanks is an elite variant.
 - **Modes:**
   - **Story:** 4 stages in a row with upgrades along the way.
+  - **Endless:** waves that keep getting harder, with a boss every 5th wave. Enemies always know roughly where you are, but they still need to see you to shoot. Upgrades work as in Story, and every 10 kills you can change your tank.
   - **Combat** and **Training:** free play.
+- **Maps:** 4 hand-made maps, plus random maps from a 6-character seed. The same seed gives the same map on every device, so you can share a seed with a friend.
   - **Co-op:** 2 players over the internet (WebRTC).
 - **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
 - **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
@@ -46,7 +48,9 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
 | Lock target | right click | aim assist |
 | Zoom | mouse wheel or + / − | + / − next to the minimap |
 | Menu / pause | P | MENU |
-| Upgrade (Story) | U | UPGRADE READY button |
+| Upgrade (Story, Endless) | U | UPGRADE READY button |
+| Change tank (Endless) | C | CHANGE TANK button |
+| Random map / classic map (garage) | R / C | RANDOM / CLASSIC |
 | Garage | Esc | menu → Garage |
 | Debug menu | ` or F9 | menu → Debug |
 
