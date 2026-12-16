@@ -1,0 +1,42 @@
+# Changelog
+
+## v13.9: installable app
+- Added an app manifest, icons and an offline cache, so the game can be installed from Chrome and played offline.
+
+## v13.8: performance
+- The world and HUD are now two stacked canvases that the GPU scales up. This removes a full-screen copy every frame, which made high-DPI screens stutter.
+
+## v13.7: ammo and heavy-tank tuning
+- Heavy-tank buffs apply only to player tanks: 42 speed, 2300 HP, 5.8 s reload, 280 view range. Enemy heavies keep the base stats.
+- STUN: 5 shells per life and a faster reload. A stunned target is immune to STUN for 30 s.
+- HESH: 10 shells per life. Burning is stronger: 18 damage per second for 5 s.
+- Repair kits give back 2 special shells.
+- BURST is more accurate.
+
+## v13.6: heavy-tank pass
+- Heavy tanks take 35% less damage from artillery.
+- Fortify cooldown is now 20 s, and tracks can't be broken while fortified.
+
+## v13.5: enemy variety
+- New enemy types: artillery (SPG) and a recon jeep that radios your position to nearby enemies.
+- Elite enemies, each marked with a colored diamond: Armored, Swift, Marksman, Berserker.
+
+## v13.3–13.4: balance
+- Boss bursts are now 4 weaker shots followed by a longer reload. Boss HP is 15% lower.
+- HESH sets targets on fire.
+- Player HP is split into 5 sections. After 15 s without damage, the current section refills (slower while driving).
+
+## v13: co-op and phone UI
+- 2-player co-op over WebRTC, with a host-authoritative simulation. Players pair with room codes (through the Worker) or copy/paste codes.
+- Phone UI: a single MENU button with a pause menu, a UI size setting, and a less crowded HUD.
+- The debug menu pauses the game.
+
+## v12: Story mode and depth
+- Story campaign (4 stages), with score and upgrades that carry through the run.
+- Wingman pickup and a shield effect.
+- Each tank got its own special shell (BURST, HESH, STUN) and skill (Afterburner, Field Repair, Fortify).
+- The code was reorganized into 26 sections.
+- Enemies spawn in random positions.
+
+## v1–v11: foundations
+- Garage, 3 tank classes, armor and penetration model, module damage, 4 maps, bosses, fog of war, AI, pickups, procedural music and SFX, touch controls and lives.

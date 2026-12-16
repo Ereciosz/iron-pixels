@@ -1,0 +1,89 @@
+# Iron Pixels: Tank Proving Ground
+
+A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game is one HTML file (`index.html`): every sprite is drawn by code and every sound is synthesized with the Web Audio API. There are no images, no audio files and no libraries.
+
+**Play:** https://ereciosz.github.io/iron-pixels/
+(on a phone, open it in Chrome and use **⋮ → Install app** to get a home-screen icon that also works offline)
+
+![Garage](docs/garage.png)
+
+| Combat | Boss fight | Phone |
+|---|---|---|
+| ![Combat](docs/combat.png) | ![Boss](docs/boss.png) | ![Phone](docs/phone.png) |
+
+## What's in it
+
+- **3 tanks**, each with its own special shell and skill:
+
+  | Tank | Special shell | Skill (E) |
+  |---|---|---|
+  | Light | BURST: 3 quick rounds | Afterburner |
+  | Medium | HESH: lobbed grenade that sets the target on fire, 10 per life | Field Repair |
+  | Heavy | STUN: stuns the target for 3 s, 5 per life | Fortify (siege mode) |
+
+- **Real tank combat:** shells travel instead of hitting instantly. Armor angle, penetration, ricochets and overmatch all count. Hits can break tracks, the engine or the gun, start fires or blow up the ammo rack.
+- **4 maps, each with its own boss and music:** Green Valley, Frozen Pass, Ruined City and Destroyed Factory.
+- **Enemy AI:** enemies take cover and peek out, angle their armor, flank and ram, and react to being shot.
+  - Enemy types: light, medium and heavy tanks, artillery (SPG) and recon jeeps.
+  - About 1 in 5 gun tanks is an elite variant.
+- **Modes:**
+  - **Story:** 4 stages in a row with upgrades along the way.
+  - **Combat** and **Training:** free play.
+  - **Co-op:** 2 players over the internet (WebRTC).
+- **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
+- **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
+- **Phone controls:** drive stick, 3 aim modes, hold-to-move, pause menu and a UI size setting.
+
+## Controls
+
+| | PC | Phone |
+|---|---|---|
+| Drive | WASD | left stick, or hold a spot on the map |
+| Aim | mouse or arrow keys | tap or drag (3 aim modes in the menu) |
+| Fire | left click or Space | FIRE button |
+| Ammo | 1 / 2 / 3 | ammo buttons |
+| Skill | E | skill button next to FIRE |
+| Lock target | right click | aim assist |
+| Zoom | mouse wheel or + / − | + / − next to the minimap |
+| Menu / pause | P | MENU |
+| Upgrade (Story) | U | UPGRADE READY button |
+| Garage | Esc | menu → Garage |
+| Debug menu | ` or F9 | menu → Debug |
+
+## Co-op
+
+Garage → press **MODE** until it says **CO-OP** → pick a tank → **HOST GAME** or **JOIN GAME**.
+
+- **With the co-op server** (see [`worker/README.md`](worker/README.md)): the host gets a 4-letter room code, and relay servers (TURN) get through strict networks.
+- **Without a server:** pairing uses long copy/paste codes. This works on the same Wi-Fi and on most home networks.
+
+The host's browser runs the whole game. The guest drives its own tank locally and receives the world 20 times a second.
+
+## Repository layout
+
+```
+index.html        the game (everything: engine, art, audio, UI, networking)
+manifest.json     app install info (name, icon, landscape, fullscreen)
+sw.js             offline cache for the installed app
+icons/            app icons
+worker/           Cloudflare Worker for co-op room codes + TURN credentials
+tests/            headless checks (syntax, single player, two-browser co-op)
+docs/             screenshots
+CHANGELOG.md      version history
+CLAUDE.md         notes for AI-assisted development
+```
+
+Inside `index.html`, the script is split into 27 numbered sections, with a table of contents at the top of the script.
+
+## Development
+
+No build step: edit `index.html` and open it in a browser.
+
+```bash
+pip install playwright && python -m playwright install chromium
+tests/run_all.sh          # syntax check + smoke test + co-op test
+```
+
+GitHub Actions runs the same checks on every push (see `.github/workflows/test.yml`).
+
+GitHub Pages serves the repository root, so a push to `main` is live a minute later. Installed apps pick up the update the next time they're opened online.
