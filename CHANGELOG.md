@@ -1,5 +1,8 @@
 # Changelog
 
+## v14.2: leave confirmation
+- Esc and the GARAGE / LOBBY / LEAVE button now ask "LEAVE TO THE GARAGE?" first. The game pauses while the dialog is open, except in co-op. Esc or STAY keeps playing; Enter or LEAVE leaves.
+
 ## v14.1: Endless enemies come to you
 - Endless: enemies spawn 480-820 px from you (artillery up to 1100 px). That is outside their view range, so they don't open fire at once.
 - Endless: enemies hunt you anywhere on the map, with no distance limit from their spawn point. If they can't reach a flanking spot, they drive straight at your position. They hide for at most 7 s, and then won't hide again for 12 s.

@@ -1449,7 +1449,7 @@ let camX = 0, camY = 0, spotAcc = 0, lampT = 0, hurtT = 0, deadT = 0, loading = 
 const dbg = { open: false, god: false, accel: false, reload: false };
 let boss = null, bossSpawned = false, bossTimer = 0;
 const strikes = [];
-let mmFade = 1, pauseOpen = false, hudZone = { l: 120, r: 400 };
+let mmFade = 1, quitAsk = false, pauseOpen = false, hudZone = { l: 120, r: 400 };
 let hudFull = null, moveOrder = null, vision = 'fog', aimMode = 'assist', lock = null, lockLost = 0, manualT = 0, visPoly = null, visT = 0, visX = -1, visY = -1;
 const EXS = 4, exCv = mk(Math.ceil(WW / EXS), Math.ceil(WH / EXS)), exCtx = exCv.getContext('2d');
 function resetExplored() { exCtx.globalCompositeOperation = 'source-over'; exCtx.clearRect(0, 0, exCv.width, exCv.height); exCtx.fillStyle = 'rgba(8,12,18,0.42)'; exCtx.fillRect(0, 0, exCv.width, exCv.height); visPoly = null; }
@@ -1567,7 +1567,7 @@ function resetTargets() {
 function restartRun() { if (playMode === 'coop' && NET.role === 'host' && NET.connected) { netStartGame(); return; } if (story && story.endless) startEndless(story.cls); else if (story) startStory(story.cls); else deploy(selClass); }
 function respawn() { if (state !== 'dead' || NET.role === 'guest') return; if (lives <= 0 && peer && !peer.dead) return; if (lives <= 0) { restartRun(); return; } state = 'play'; spawnPlayer(); SFX.ui(); showBanner('RESPAWNED', 1.2); }
 function toGarage() {
-  pauseOpen = false; dbg.open = false;
+  pauseOpen = false; dbg.open = false; quitAsk = false;
   if (NET.role === 'guest' && NET.connected && state !== 'garage' && !NET.replaying) { netLeave(); return; }
   if (NET.role === 'host' && NET.connected && state !== 'garage') { netSend(NET.dcR, { T: 'end' }); NET.lobby = true; NET.step = 'ready'; peer = null; }
   state = 'garage'; upMenu = null; allies = []; SFX.ui(); engineUpdate(false, null, 0, 0); refreshTanks(); for (const e of enemies) e.vis = true; }
@@ -2005,7 +2005,8 @@ addEventListener('keydown', e => {
     if ((c === 'Backquote' || c === 'F9') && state !== 'garage' && NET.role !== 'guest') { dbg.open = !dbg.open; SFX.ui(); e.preventDefault(); }
     if (c === 'Equal' || c === 'NumpadAdd') zoomBy(1);
     if (c === 'Minus' || c === 'NumpadSubtract') zoomBy(-1);
-    if (state !== 'garage' && (c === 'KeyP' || (c === 'Escape' && (pauseOpen || dbg.open)))) { if (dbg.open) dbg.open = false; else pauseOpen = !pauseOpen; SFX.ui(); }
+    if (quitAsk) { if (c === 'Enter' || c === 'KeyY') { quitAsk = false; toGarage(); } else if (c === 'Escape' || c === 'KeyN' || c === 'KeyP') { quitAsk = false; SFX.ui(); } }
+    else if (state !== 'garage' && (c === 'KeyP' || (c === 'Escape' && (pauseOpen || dbg.open)))) { if (dbg.open) dbg.open = false; else pauseOpen = !pauseOpen; SFX.ui(); }
     else if (upMenu) { if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(c)) pickUpgrade(+c.slice(5) - 1); if (c === 'KeyU' || c === 'Escape') { upMenu = null; SFX.ui(); } }
     else if (state === 'clear') { if (c === 'Space' || c === 'Enter') nextStage(); if (c === 'Escape') toGarage(); }
     else if (state === 'play' || state === 'dead') {
@@ -2013,7 +2014,7 @@ addEventListener('keydown', e => {
       if (c === 'KeyU') openUpMenu();
       if (c === 'KeyC') openSwapMenu();
       if (c === 'KeyE') useSkill();
-      if (c === 'Escape') toGarage();
+      if (c === 'Escape') askQuit();
       if (state === 'play' && ['Digit1', 'Digit2', 'Digit3'].includes(c)) selectAmmo(+c.slice(5) - 1);
       if (state === 'play' && c.startsWith('Arrow') && player && !kb.active) { kb.active = true; kb.a = player.angle + player.turret; kb.d = 170; lock = null; isTouch = false; }
       if (state === 'play' && c === 'Space') wantFire = 0.22;
@@ -2074,7 +2075,7 @@ function onPointerDown(x, y, tch) {
     return true;
   }
   if (hitBtn(uiButtons, x, y, tch)) return true;
-  if (state === 'dead' || state === 'clear' || upMenu || pauseOpen || dbg.open) return true;
+  if (state === 'dead' || state === 'clear' || upMenu || pauseOpen || dbg.open || quitAsk) return true;
   if (tch) return false;
   wantFire = 0.22; return true;
 }
@@ -3743,7 +3744,7 @@ function drawHUD() {
     { label: (T ? '' : 'M ') + (A.muted ? 'SND OFF' : 'SND ON'), act: toggleMute },
     { label: (T ? '' : 'N ') + (MUS.on ? 'MUSIC ON' : 'MUSIC OFF'), act: toggleMusic },
     { label: (T ? '' : 'F ') + (isFS() ? 'WINDOW' : 'FULLSCR'), act: toggleFS, fs: true },
-    { label: NET.role === 'guest' ? 'LEAVE' : peer ? (T ? 'LOBBY' : 'ESC LOBBY') : (T ? 'GARAGE' : 'ESC GARAGE'), act: toGarage }
+    { label: NET.role === 'guest' ? 'LEAVE' : peer ? (T ? 'LOBBY' : 'ESC LOBBY') : (T ? 'GARAGE' : 'ESC GARAGE'), act: askQuit }
   ];
   if (NET.role !== 'guest') btns.unshift({ label: 'DEBUG', act: () => { dbg.open = !dbg.open; SFX.ui(); }, sel: dbg.open });
   if (!T) btns.unshift({ label: 'P MENU', act: () => { pauseOpen = !pauseOpen; SFX.ui(); }, sel: pauseOpen });
@@ -3898,6 +3899,7 @@ function drawHUD() {
     }
   }
   if (pauseOpen && !dbg.open) drawPauseMenu(g, T);
+  if (quitAsk) drawQuitAsk(g, T);
   if (dbg.open) {
     const items = [
       ['HEAL', () => { if (state === 'dead') { lives = Math.max(1, lives); respawn(); } player.hp = player.c.hp; player.mod = newMods(); }],
@@ -3960,6 +3962,27 @@ function drawPauseMenu(g, T) {
     g.fillStyle = i === 0 ? '#4a5a2c' : hov ? '#3a4628' : 'rgba(18,22,13,0.95)'; g.fillRect(x0, y, w, bh); border(x0, y, w, bh, i === 0 || hov ? '#e6cf6a' : '#55633f');
     drawText(g, lab, x0 + (w - textW(lab)) / 2, y + Math.floor((bh - 5) / 2), i === 0 ? '#fff2b0' : '#dcd4a8', 1, null);
     uiButtons.unshift({ x: x0, y, w, h: bh, fs, act: () => { act(); SFX.ui(); } });
+  });
+}
+// "are you sure?" before Esc / the GARAGE button throws a game away
+function askQuit() { if (state === 'garage') return; quitAsk = true; pauseOpen = false; upMenu = null; wantFire = 0; touch.stickId = touch.fireId = touch.aimStickId = null; engineUpdate(false, null, 0, 0); SFX.ui(); }
+function drawQuitAsk(g, T) {
+  g.fillStyle = 'rgba(6,8,5,0.65)'; g.fillRect(0, 0, VW, VH);
+  const t1 = NET.role === 'guest' ? 'LEAVE CO-OP?' : peer ? 'BACK TO THE LOBBY?' : 'LEAVE TO THE GARAGE?';
+  const t2 = story && story.endless ? `THIS ENDS YOUR RUN AT WAVE ${story.wave}` : story ? 'STAGE PROGRESS IS LOST (SAVED AT STAGE START)' : peer ? 'THE MATCH ENDS FOR BOTH PLAYERS' : 'THIS MATCH WILL BE LOST';
+  const bh = T ? 18 : 13, bw = T ? 80 : 74, w = Math.max(textW(t2), textW(t1, 2), bw * 2 + 8) + 24, h = (T ? 22 : 18) + 12 + bh + 18;
+  const x = Math.round((VW - w) / 2), y = Math.round((VH - h) / 2);
+  g.fillStyle = '#0c0f09'; g.fillRect(x, y, w, h); panel(x, y, w, h);
+  drawText(g, t1, x + (w - textW(t1, 2)) / 2, y + 7, '#e6cf6a', 2, null);
+  drawText(g, t2, x + (w - textW(t2)) / 2, y + 7 + (T ? 15 : 13), '#bdb8a0', 1, null);
+  const by = y + h - bh - 7, bx = Math.round(x + (w - bw * 2 - 8) / 2);
+  const btn = [[T ? 'STAY' : 'ESC  STAY', () => { quitAsk = false; }, true], [T ? 'LEAVE' : 'ENTER  LEAVE', () => { quitAsk = false; toGarage(); }, false]];
+  uiButtons.unshift({ x: 0, y: 0, w: VW, h: VH, act: () => {} });   // swallow taps outside the dialog
+  btn.forEach(([lab, act, safe], i) => {
+    const x0 = bx + i * (bw + 8), hov = !T && mouse.x >= x0 && mouse.x < x0 + bw && mouse.y >= by && mouse.y < by + bh;
+    g.fillStyle = safe ? '#4a5a2c' : hov ? '#5a2418' : '#2c140e'; g.fillRect(x0, by, bw, bh); border(x0, by, bw, bh, safe ? '#e6cf6a' : '#d0603a');
+    drawText(g, lab, x0 + (bw - textW(lab)) / 2, by + Math.floor((bh - 5) / 2), safe ? '#fff2b0' : '#ffb090', 1, null);
+    uiButtons.unshift({ x: x0, y: by, w: bw, h: bh, act: () => { act(); SFX.ui(); } });
   });
 }
 function drawStoryOverlays(g, T) {
@@ -4132,7 +4155,7 @@ function render() {
   drawWorld();
   ctx.clearRect(0, 0, VW, VH);
   drawWorldOverlay();
-  if (state !== 'garage') { drawHUD(); if (state === 'play' && !upMenu && !dbg.open && !pauseOpen) drawReticle(); }
+  if (state !== 'garage') { drawHUD(); if (state === 'play' && !upMenu && !dbg.open && !pauseOpen && !quitAsk) drawReticle(); }
   else drawGarage();
 }
 
@@ -4652,12 +4675,12 @@ let last = performance.now();
 function frame(now) {
   let dt = (now - last) / 1000; last = now; if (dt > 0.05) dt = 0.05; if (dt < 0) dt = 0;
   if (loading && --loading.frames <= 0) { const th = loading.then; buildWorld(loading.key); loading = null; last = performance.now(); if (th) th(); }
-  if (upMenu || ((dbg.open || pauseOpen) && state !== 'garage' && !coopLive())) { time += dt; engineUpdate(false, null, 0, 0); if (NET.role) netTick(dt); } else update(dt);
+  if (upMenu || ((dbg.open || pauseOpen || quitAsk) && state !== 'garage' && !coopLive())) { time += dt; engineUpdate(false, null, 0, 0); if (NET.role) netTick(dt); } else update(dt);
   render();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__game = { get story() { return story; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get story() { return story; }, get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, toggleMode, nextStage, addScore, get playMode() { return playMode; }, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
+window.__game = { get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get story() { return story; }, get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, toggleMode, nextStage, addScore, get playMode() { return playMode; }, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
   get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, BOSSES, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, get solidLayer() { return solidLayer; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, NAV, get visPoly() { return visPoly; }, showEnemy };
 }
 // installable app + offline play when hosted over https (GitHub Pages); ignored everywhere else

@@ -61,6 +61,12 @@ with sync_playwright() as pw:
     pg.evaluate(f"{G}.openSwapMenu()"); pg.wait_for_timeout(200); pg.keyboard.press('Digit1'); pg.wait_for_timeout(200)
     check('endless: tank change works', pg.evaluate(f"{G}.story.cls") == 'light' and pg.evaluate(f"{G}.player.c.tag") == 'LT')
 
+    # Esc asks before leaving
+    pg.evaluate(f"{G}.deploy('medium')"); pg.wait_for_timeout(2700); pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
+    ok = pg.evaluate(f"{G}.quitAsk") and pg.evaluate(f"{G}.state") == 'play'
+    pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
+    check('Esc asks before leaving', ok and not pg.evaluate(f"{G}.quitAsk") and pg.evaluate(f"{G}.state") == 'play')
+
     # skills
     for cls, field in (('light', 'abT'), ('medium', 'repT'), ('heavy', 'fortT')):
         pg.evaluate(f"{G}.deploy('{cls}')"); pg.wait_for_timeout(2700); pg.keyboard.press('KeyE'); pg.wait_for_timeout(200)
