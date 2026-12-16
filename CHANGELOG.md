@@ -1,5 +1,10 @@
 # Changelog
 
+## v14.1: Endless enemies come to you
+- Endless: enemies spawn 480-820 px from you (artillery up to 1100 px). That is outside their view range, so they don't open fire at once.
+- Endless: enemies hunt you anywhere on the map, with no distance limit from their spawn point. If they can't reach a flanking spot, they drive straight at your position. They hide for at most 7 s, and then won't hide again for 12 s.
+- Endless: every remaining enemy is pinged on the minimap every 10 s.
+
 ## v14.0: Endless mode, seeded maps, new garage
 - **Endless mode:**
   - Endless waves that keep growing: more tanks, tougher, more accurate, more elites. Recon jeeps join from wave 2, artillery from wave 3, and every 5th wave has a boss.

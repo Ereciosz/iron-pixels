@@ -1492,10 +1492,12 @@ function spawnTargets() { allies = []; lobs.length = 0; pingCD = 0; pingT = 0; s
 // random enemy placement: walkable, clear of walls/crates/fires, spread out and away from the player spawn.
 // The map's class list (and story extras) still decides how many LT/MT/HT spawn.
 const SPAWN_SAFE = 520, ENEMY_GAP = 170;
-function randomEnemySpot(c, taken, safe = SPAWN_SAFE, center = null) {
+function randomEnemySpot(c, taken, safe = SPAWN_SAFE, center = null, maxD = 0) {
   const [sx, sy] = center ? [center.x, center.y] : curMap.spawn;
   for (let tries = 0; tries < 400; tries++) {
-    const cell = nearestFree(cellOf(rand(70, WW - 70), rand(70, WH - 70))); if (cell < 0 || (REACH && !REACH[cell])) continue;
+    let px = rand(70, WW - 70), py = rand(70, WH - 70);
+    if (maxD && tries < 320) { const a = rand(0, TAU), r = rand(safe, maxD + tries * 2); px = clamp(sx + Math.cos(a) * r, 70, WW - 70); py = clamp(sy + Math.sin(a) * r, 70, WH - 70); }
+    const cell = nearestFree(cellOf(px, py)); if (cell < 0 || (REACH && !REACH[cell])) continue;
     const { x, y } = cellXY(cell);
     const gap = tries < 250 ? ENEMY_GAP : ENEMY_GAP * 0.6;
     if (Math.hypot(x - sx, y - sy) < (tries < 300 ? safe : SPAWN_SAFE) || taken.some(o => Math.hypot(o.x - x, o.y - y) < gap)) continue;
@@ -1787,7 +1789,7 @@ let storySave = loadSave(), bestScore = 0;
 try { bestScore = +localStorage.getItem('ironpixels_best') || 0; } catch (e) {}
 function saveBest() { if (story && story.score > bestScore) { bestScore = story.score; try { localStorage.setItem('ironpixels_best', bestScore); } catch (e) {} } }
 // ---- ENDLESS: waves until you run out of lives; upgrades as in Story; enemies always know roughly where you are
-const ENDLESS = { radar: 1600, radarEvery: 2, breakT: 6, swapEvery: 10, bossEvery: 5 };
+const ENDLESS = { radar: 1600, radarEvery: 2, breakT: 6, swapEvery: 10, bossEvery: 5, near: 480, far: 820, pingEvery: 10 };
 let bestEndless = { wave: 0, score: 0 };
 try { bestEndless = JSON.parse(localStorage.getItem('ironpixels_endless') || 'null') || bestEndless; } catch (e) {}
 function saveBestEndless() {
@@ -1811,7 +1813,7 @@ function spawnWave() {
   while (list.length < Math.min(4 + n, 14)) { const r = Math.random(); list.push(r < hw ? 'heavy' : r < hw + 0.42 ? 'medium' : 'light'); }
   const taken = [], center = player && !player.dead ? player : { x: curMap.spawn[0], y: curMap.spawn[1] }, k = n - 1;
   for (const cls of list) {
-    const b = CLASSES[cls], spot = randomEnemySpot(b, taken, cls === 'spg' ? 750 : 560, center); if (!spot) continue;
+    const b = CLASSES[cls], spot = cls === 'spg' ? randomEnemySpot(b, taken, 700, center, 1100) : randomEnemySpot(b, taken, ENDLESS.near, center, ENDLESS.far); if (!spot) continue;
     taken.push(spot);
     const cc = Object.assign({}, b, { armor: Object.assign({}, b.armor), hp: Math.round(b.hp * (1 + 0.06 * k)), dmg: Math.round(b.dmg * (1 + 0.04 * k)),
       disp: b.disp * Math.max(0.6, 1 - 0.03 * k), aimTime: b.aimTime * Math.max(0.7, 1 - 0.02 * k) });
@@ -2922,7 +2924,7 @@ function revToward(e, goal, threat) {
   return tl < 140 && fwd > 0 && (tx * qx + ty * qy) / (tl * ql) < -0.2;
 }
 function aiStop(e, face) { e.ai.path = null; e.ai.goal = null; e.ai.faceAngle = face; }
-function inLeash(e, x, y) { return Math.hypot(x - e.ai.home.x, y - e.ai.home.y) < LEASH[e.c.key] * (e.ai.alertT > time ? 1.7 : 1); }
+function inLeash(e, x, y) { if (story && story.endless) return true; return Math.hypot(x - e.ai.home.x, y - e.ai.home.y) < LEASH[e.c.key] * (e.ai.alertT > time ? 1.7 : 1); }
 // an AI that gets hit learns roughly where the shot came from (even from outside its view range)
 function alertAI(e, src) {
   if (!e || !e.ai || e.dead || !src || src === e) return;
@@ -2992,7 +2994,7 @@ function aiThink(e) {
       if (Math.random() < 0.12) ai.strafe *= -1;
       ai.state = 'skirmish';
     } else if (recent) {
-      if (low && ai.hitT && time - ai.hitT < 6) { const cv = findCover(e, ls); if (cv) { aiGoTo(e, cv.x, cv.y, false, 1); ai.state = 'retreat'; return; } }
+      if (low && ai.hitT && time - ai.hitT < 6 && !(ai.noHide > time)) { const cv = findCover(e, ls); if (cv) { aiGoTo(e, cv.x, cv.y, false, 1); ai.state = 'retreat'; return; } }
       let tgt = { x: ls.x, y: ls.y }, bd = 1e9;
       for (const b of bushes) { const d = Math.hypot(b.x - ls.x, b.y - ls.y); if (d < 180 && d < bd && walkable(b.x, b.y) && inLeash(e, b.x, b.y)) { bd = d; tgt = b; } }
       if (inLeash(e, tgt.x, tgt.y)) aiGoTo(e, tgt.x, tgt.y, false, 0.8); else aiGoTo(e, ai.home.x, ai.home.y, false, 0.8);
@@ -3001,6 +3003,11 @@ function aiThink(e) {
     return;
   }
   const off = c.key === 'heavy' ? 0.5 : 0.6, angled = wrapA(bearing + ai.side * off);
+  if (ai.state !== 'hide') ai.hideAt = 0;
+  else if (story && story.endless) {   // endless: hiding is short, then they come out again
+    if (!ai.hideAt) ai.hideAt = time;
+    if (time - ai.hideAt > 7) { ai.state = 'idle'; ai.hideAt = 0; ai.noHide = time + 12; ai.cover = null; }
+  }
   if (ai.state === 'hide') {
     if (!recent && !sees) ai.state = 'idle';
     else if (!low && e.reload < 1.1 && threat) {
@@ -3011,7 +3018,7 @@ function aiThink(e) {
   }
   if (sees) {
     if (!(c.key === 'medium' && e.reload > 1.5) && aiByMass(e, p)) return;
-    if ((c.key === 'medium' && e.reload > 1.5) || low) {
+    if (((c.key === 'medium' && e.reload > 1.5) || low) && !(ai.noHide > time)) {
       const cv = findCover(e, p);
       if (cv) { aiGoTo(e, cv.x, cv.y, revToward(e, cv, p), 1); ai.cover = cv; ai.state = 'hide'; return; }
     }
@@ -3026,13 +3033,14 @@ function aiThink(e) {
   }
   if (recent) {
     const hitRecently = ai.hitT && time - ai.hitT < 6;
-    if (hitRecently && (low || (c.key === 'medium' && e.reload > 1.5))) {
+    if (hitRecently && (low || (c.key === 'medium' && e.reload > 1.5)) && !(ai.noHide > time)) {
       const cv = findCover(e, ls);
       if (cv) { aiGoTo(e, cv.x, cv.y, revToward(e, cv, ls), 1); ai.cover = cv; ai.state = 'hide'; return; }
     }
     if (Math.hypot(ls.x - e.x, ls.y - e.y) > 140) {
       const gx = ls.x - Math.cos(bearing) * 120, gy = ls.y - Math.sin(bearing) * 120;
       if (walkable(gx, gy) && inLeash(e, gx, gy)) { aiGoTo(e, gx, gy, false, 0.7); ai.state = 'hunt'; return; }
+      if (story && story.endless && aiGoTo(e, ls.x, ls.y, false, 0.8)) { ai.state = 'hunt'; return; }   // endless: never just sit and wait
     }
     aiStop(e, angled); ai.state = 'hold'; return;
   }
@@ -3239,7 +3247,7 @@ function update(dt) {
   pingT = Math.max(0, pingT - dt);
   if (state === 'play' && mode === 'combat' && !G) {
     const rem = enemies.filter(e => !e.dead && !e.c.boss);
-    if (rem.length && rem.length <= 2) { pingCD -= dt; if (pingCD <= 0) { pingCD = 10; pingT = 2.5; pingMarks = rem.map(e => ({ x: e.x, y: e.y })); SFX.ping(); } }
+    if (rem.length && (rem.length <= 2 || (story && story.endless))) { pingCD -= dt; if (pingCD <= 0) { pingCD = 10; pingT = 2.5; pingMarks = rem.map(e => ({ x: e.x, y: e.y })); SFX.ping(); } }
   }
   if (player && player.shieldHit) player.shieldHit = Math.max(0, player.shieldHit - dt * 1.5);
   if (story && story.endless && !G) endlessTick(dt);
