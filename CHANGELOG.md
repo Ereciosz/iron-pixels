@@ -5,6 +5,8 @@
 - Enemies: LT looks like a Pz III, MT like a Panzer IV (boxy turret, side skirts, double-baffle brake), HT like a Tiger I (square turret, flat front, interleaved wheels).
 - More detail: road-wheel hubs, drive sprocket and idler on the tracks; rivet rows, exhaust pipes, toolboxes, hatches and tow gear on the hulls; periscopes and vision slits on the turrets.
 - Markings: red star on Soviet turrets, white cross on German turrets (smoke dischargers on the Tiger). Wrecks have no markings.
+- Photo pass: T-34-85 and IS-2 get long cylindrical fuel tanks on the rear fenders, headlights and heavier gun mantlets; IS-2 gets a rear turret bustle and ventilator dome; BT-7 gets fender strips over its wheels and a ball MG beside the gun.
+- Fix: the death screen showed damage dealt as 1366.6602999999832; it is now rounded.
 - Looks only; stats and gameplay are unchanged.
 
 ## v15.0: 2.5D graphics

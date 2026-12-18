@@ -368,6 +368,10 @@ function hullSprite(c, pal) {
   if (c.tag === 'HT') { for (let k = 0; k < 3; k++) F(L - gl + 1, 2 + k * 3, 1, 1, pal.dark); F(9, 2, 1, bw - 4, pal.shade); }
   if (c.tag === 'LT') F(L - gl - 3, 2, 1, 1, pal.dark);
   const my = Math.floor(bw / 2);
+  const tank = (x, y, len, hh) => {   // cylindrical external fuel tank, seen from above
+    F(x, y, len, hh, pal.dark); F(x + 1, y, len - 2, 1, pal.light); if (hh > 2) F(x + 1, y + 1, len - 2, hh - 2, pal.base); F(x + 1, y + hh - 1, len - 2, 1, pal.shade);
+    F(x + 3, y, 1, hh, pal.dark); F(x + len - 4, y, 1, hh, pal.dark); F(x + len - 1, y + (hh > 2 ? 1 : 0), 1, 1, pal.light);
+  };
   if (de) {   // Panzer III / IV / Tiger I: boxy hull, vertical front plate, visor and hull MG, engine hatches
     F(L - 3, 1, 1, bw - 2, pal.shade); F(L - 5, 2, 2, 1, pal.dark); F(L - 5, bw - 4, 1, 1, pal.dark); F(L - 4, my, 1, 1, pal.dark);
     F(5, 2, 4, bw - 4, pal.shade); F(6, 3, 2, bw - 6, pal.dark);
@@ -376,17 +380,19 @@ function hullSprite(c, pal) {
     for (let x = 7; x < L - 5; x += 7) { F(x, 1, 2, bw - 2, pal.dark); F(x + 2, 1, 1, bw - 2, pal.shade); }   // camo bands
   } else if (c.tag === 'MT') {   // T-34-85: sloped glacis, driver hatch, external fuel tanks
     F(L - gl - 3, my - 1, 2, 2, pal.dark); F(L - gl - 3, my, 1, 1, pal.light);
-    F(5, 1, 6, 2, pal.dark); F(6, 1, 4, 1, pal.shade); F(5, bw - 3, 6, 2, pal.dark); F(6, bw - 3, 4, 1, pal.shade);
+    tank(3, 1, 11, 2); tank(3, bw - 3, 11, 2);
+    F(L - gl - 8, 1, 2, 1, '#fff2a0');   // headlight on the left fender
   } else if (c.tag === 'HT') {   // IS-2: pike nose, ridge, hull MG
     F(L - gl, my, gl - 1, 1, pal.base); F(L - 1, my - 1, 1, 3, pal.light); F(L - gl - 2, my - 3, 2, 2, pal.dark);
-    F(4, 1, 5, 2, pal.dark); F(5, 1, 3, 1, pal.shade); F(4, bw - 3, 5, 2, pal.dark); F(5, bw - 3, 3, 1, pal.shade);
+    tank(3, 1, 12, 3); tank(3, bw - 4, 12, 3);
+    F(L - gl - 6, 1, 2, 2, '#fff2a0'); F(L - gl - 6, 1, 1, 1, '#ffffff');   // headlight
   } else {   // BT-7: wide sloped nose, fenders, rear radiator
     F(2, 1, L - 4, 1, pal.light); F(2, bw - 2, L - 4, 1, pal.shade); F(L - gl - 2, my - 1, 2, 2, pal.dark);
   }
   // shared detail: rivet rows, exhaust pipes at the rear, fender toolbox
-  for (let x = 12; x < L - gl - 3; x += 3) { F(x, 2, 1, 1, pal.light); F(x, bw - 3, 1, 1, pal.dark); }
+  for (let x = (!de && c.tag !== 'LT' ? 17 : 12); x < L - gl - 3; x += 3) { F(x, 2, 1, 1, pal.light); F(x, bw - 3, 1, 1, pal.dark); }
   F(1, 2, 2, 1, '#5a544c'); F(1, bw - 3, 2, 1, '#5a544c'); F(0, 2, 1, 1, '#14120f'); F(0, bw - 3, 1, 1, '#14120f');
-  if (c.tag !== 'MT' || de) { F(10, bw - 3, 3, 2, pal.dark); F(10, bw - 3, 3, 1, pal.light); F(11, bw - 3, 1, 1, pal.accent); }
+  if (c.tag !== 'MT' || de) { const tx = !de && c.tag === 'HT' ? 18 : 10; F(tx, bw - 3, 3, 2, pal.dark); F(tx, bw - 3, 3, 1, pal.light); F(tx + 1, bw - 3, 1, 1, pal.accent); }
   if (de && c.tag === 'MT') { F(L - 9, bw - 5, 2, 2, pal.dark); F(L - 9, bw - 5, 1, 1, pal.light); }   // radio operator hatch
   if (c.tag === 'HT') { F(L - gl - 5, 2, 3, 1, pal.accent); F(L - gl - 5, bw - 3, 3, 1, pal.accent); }   // tow cables / spare links on the front
   if (!de) {   // Soviet: pointed, sloped nose (rounded front corners)
@@ -435,9 +441,9 @@ function paintTurret(g, c, pal, rc) {
   F(k, ty + 1, w - 2 * k, 1, pal.light); F(1, ty + k, 1, h - 2 * k, pal.light);
   F(k, ty + h - 2, w - 2 * k, 1, pal.shade); F(w - 2, ty + k, 1, h - 2 * k, pal.shade);
   F(w - 2, by - 1, 2, bw + 2, pal.dark);
-  if (c.tag === 'MT') { F(2, ty + 1, 4, 4, pal.dark); F(3, ty + 2, 2, 2, pal.light); F(Math.floor(w / 2), ty + h - 5, 3, 3, pal.shade); F(Math.floor(w / 2) + 1, ty + h - 4, 1, 1, pal.dark); }   // T-34-85: cast dome, commander cupola, loader hatch
-  else if (c.tag === 'HT') { F(w - 4, by - 2, 2, bw + 4, pal.dark); F(2, ty + 2, 3, 3, pal.dark); F(3, ty + 3, 1, 1, pal.light); F(5, ty + h - 4, 4, 1, pal.shade); F(Math.floor(w / 2), ty + h - 5, 3, 3, pal.shade); }   // IS-2: heavy mantlet, DShK cupola
-  else { F(2, ty + 2, 3, 3, pal.shade); F(3, ty + 3, 1, 1, pal.dark); F(0, my - 1, 1, 2, pal.dark); }   // BT-7: small turret, rear MG
+  if (c.tag === 'MT') { F(w - 4, by - 2, 2, bw + 4, pal.dark); F(w - 4, by - 2, 1, 1, pal.light); F(2, ty + 1, 4, 4, pal.dark); F(3, ty + 2, 2, 2, pal.light); F(Math.floor(w / 2), ty + h - 5, 3, 3, pal.shade); F(Math.floor(w / 2) + 1, ty + h - 4, 1, 1, pal.dark); }   // T-34-85: cast dome, commander cupola, loader hatch
+  else if (c.tag === 'HT') { F(w - 5, by - 3, 3, bw + 6, pal.dark); F(w - 4, by - 2, 1, bw + 4, pal.light); F(0, ty + 4, 2, h - 8, pal.shade); F(5, ty + 7, 3, 3, pal.dark); F(6, ty + 8, 1, 1, pal.light); F(w - 4, by - 2, 2, bw + 4, pal.dark); F(2, ty + 2, 3, 3, pal.dark); F(3, ty + 3, 1, 1, pal.light); F(5, ty + h - 4, 4, 1, pal.shade); F(Math.floor(w / 2), ty + h - 5, 3, 3, pal.shade); }   // IS-2: heavy mantlet, DShK cupola
+  else { F(2, ty + 2, 3, 3, pal.shade); F(3, ty + 3, 1, 1, pal.dark); F(0, my - 1, 1, 2, pal.dark); F(w - 4, by + bw + 1, 2, 2, pal.dark); F(w - 4, by + bw + 1, 1, 1, pal.light); }   // BT-7: small turret, rear MG, ball MG beside the gun
   // markings and detail (not on wrecks)
   const live = pal.name !== 'w', cx = Math.floor(w / 2), RED = '#d23c2c';
   if (c.tag !== 'LT') {   // red star on the roof
@@ -3586,6 +3592,7 @@ function paintTank(t) {
     for (let x = 4; x < c.L - 4; x += 4) g.fillRect(x, y0 + (c.trackW >> 1), 1, 1);
     g.fillStyle = pal.edge; g.fillRect(1, y0 + 1, 3, c.trackW - 2); g.fillRect(c.L - 4, y0 + 1, 3, c.trackW - 2);
     g.fillStyle = '#6a6656'; g.fillRect(2, y0 + (c.trackW >> 1), 1, 1); g.fillRect(c.L - 3, y0 + (c.trackW >> 1), 1, 1);
+    if (pal.side === 'ru' && c.tag === 'LT') { const fy = s === 0 ? y0 + 1 : y0 + c.trackW - 2; g.fillStyle = pal.base; g.fillRect(6, fy, c.L - 12, 1); g.fillStyle = pal.light; g.fillRect(6, fy, c.L - 12, 1); g.fillStyle = pal.shade; g.fillRect(c.L - 8, fy, 2, 1); }   // BT-7: fenders over the big wheels
     if (pal.side === 'de' && c.tag === 'HT') { g.fillStyle = pal.edge; for (let x = 3; x < c.L - 3; x += 4) g.fillRect(x, y0 + (s === 0 ? 1 : c.trackW - 3), 2, 2); }   // Tiger: interleaved road wheels
     if (t.mod.track > 0 && t.trackSide === s) { const gx = Math.floor(c.L * 0.3); g.clearRect(gx, y0, 4, c.trackW); g.fillStyle = '#ffd84a'; g.fillRect(gx + 1, y0 + (s ? c.trackW - 1 : 0), 1, 1); }
   }
@@ -4190,7 +4197,7 @@ function drawHUD() {
     else if (deadT > 0.6) {
       const over = lives <= 0, t1 = over ? 'GAME OVER' : 'VEHICLE DESTROYED', s1 = VW > 400 ? 3 : 2;
       drawText(g, t1, (VW - textW(t1, s1)) / 2, VH / 2 - 36, '#ff5a3a', s1);
-      const sub = over ? (story && story.endless ? `RUN OVER AT WAVE ${story.wave}  -  SCORE ${story.score}  -  BEST WAVE ${bestEndless.wave}` : story ? `CAMPAIGN OVER AT STAGE ${story.stage + 1}  -  SCORE ${story.score}  -  BEST ${bestScore}` : `ALL LIVES LOST  -  KILLS ${stats.kills}  DMG ${Math.round(stats.dmg)}`) : `LIVES LEFT ${lives}  -  DAMAGE DEALT ${stats.dmg}  TAKEN ${stats.taken}`;
+      const sub = over ? (story && story.endless ? `RUN OVER AT WAVE ${story.wave}  -  SCORE ${story.score}  -  BEST WAVE ${bestEndless.wave}` : story ? `CAMPAIGN OVER AT STAGE ${story.stage + 1}  -  SCORE ${story.score}  -  BEST ${bestScore}` : `ALL LIVES LOST  -  KILLS ${stats.kills}  DMG ${Math.round(stats.dmg)}`) : `LIVES LEFT ${lives}  -  DAMAGE DEALT ${Math.round(stats.dmg)}  TAKEN ${Math.round(stats.taken)}`;
       drawText(g, sub, (VW - textW(sub)) / 2, VH / 2 - 14, '#d8d2b8');
       for (let i = 0; i < MAX_LIVES; i++) drawHeart(g, Math.round(VW / 2 - MAX_LIVES * 3.5 + i * 7), VH / 2 - 6, i < lives ? '#ff4a3a' : '#3a2a26');
       const h = T ? 17 : 13, bb = [{ label: over ? (story && story.endless ? (T ? 'NEW RUN' : 'SPACE  NEW RUN') : story ? (T ? 'NEW CAMPAIGN' : 'SPACE  NEW CAMPAIGN') : (T ? 'RESTART' : 'SPACE  RESTART')) : (T ? 'RESPAWN' : 'SPACE  RESPAWN'), act: respawn, minW: 80 }, { label: T ? 'GARAGE' : 'ESC  GARAGE', act: toGarage, minW: 80 }];
