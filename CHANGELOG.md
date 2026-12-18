@@ -1,5 +1,10 @@
 # Changelog
 
+## v15.1: historical tank looks
+- Player and allies: LT looks like a BT-7, MT like a T-34-85 (cast dome turret, cupola, fuel tanks), HT like an IS-2 (pike nose, heavy mantlet, muzzle brake).
+- Enemies: LT looks like a Pz III, MT like a Panzer IV (boxy turret, side skirts, double-baffle brake), HT like a Tiger I (square turret, flat front, interleaved wheels).
+- Looks only; stats and gameplay are unchanged.
+
 ## v15.0: 2.5D graphics
 - Tanks are drawn as stacked voxel-style layers: tracks, hull and turret, with darker sides. Bigger tanks are taller.
 - Walls, buildings, containers, machines, rocks, chimneys and silos have real height and shaded front faces:

@@ -246,11 +246,13 @@ const STATS = [
   ['ACCURACY',  c => c.disp.toFixed(3), c => 0.017 / c.disp]
 ];
 const PAL = {
-  player:{ name:'p', base:'#6f8f3c', light:'#9ab95a', dark:'#33461d', shade:'#55712e', track:'#25241e', tread:'#4d4b3e', edge:'#161512', accent:'#e6d27a' },
-  enemy: { name:'e', base:'#9a5b45', light:'#c98366', dark:'#4e2a20', shade:'#7a4535', track:'#25241e', tread:'#4d4b3e', edge:'#161512', accent:'#f0c070' },
-  ally:  { name:'a', base:'#3f7f8f', light:'#6fb4c4', dark:'#1b3a44', shade:'#2f6170', track:'#25241e', tread:'#4d4b3e', edge:'#161512', accent:'#c8f4ff' },
-  wreck: { name:'w', base:'#3b3834', light:'#55504a', dark:'#1a1917', shade:'#2c2a27', track:'#171614', tread:'#2a2825', edge:'#0e0d0c', accent:'#4a4540' }
+  player:{ side:'ru', name:'p', base:'#6f8f3c', light:'#9ab95a', dark:'#33461d', shade:'#55712e', track:'#25241e', tread:'#4d4b3e', edge:'#161512', accent:'#e6d27a' },
+  enemy: { side:'de', name:'e', base:'#9a5b45', light:'#c98366', dark:'#4e2a20', shade:'#7a4535', track:'#25241e', tread:'#4d4b3e', edge:'#161512', accent:'#f0c070' },
+  ally:  { side:'ru', name:'a', base:'#3f7f8f', light:'#6fb4c4', dark:'#1b3a44', shade:'#2f6170', track:'#25241e', tread:'#4d4b3e', edge:'#161512', accent:'#c8f4ff' },
+  wreck: { side:'ru', name:'w', base:'#3b3834', light:'#55504a', dark:'#1a1917', shade:'#2c2a27', track:'#171614', tread:'#2a2825', edge:'#0e0d0c', accent:'#4a4540' }
 };
+PAL.wreckE = Object.assign({}, PAL.wreck, { side:'de', name:'x' });   // enemy wreck keeps German silhouette
+const palOf = t => t.isPlayer && !t.dead ? PAL.player : t.dead ? (t.isPlayer || t.isAlly ? PAL.wreck : PAL.wreckE) : t.isAlly ? PAL.ally : t.c.boss ? BOSS_PAL[t.c.key] : PAL.enemy;
 
 // =====================================================================
 //  5. SPRITES
@@ -358,13 +360,29 @@ function hullSprite(c, pal) {
   const F = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
   F(0, 0, L, bw, pal.dark); F(1, 1, L - 2, bw - 2, pal.base);
   F(1, 1, L - 2, 1, pal.light); F(1, bw - 2, L - 2, 1, pal.shade); F(1, 1, 1, bw - 2, pal.shade);
-  const gl = c.tag === 'HT' ? 6 : c.tag === 'MT' ? 5 : 4;
+  const de = pal.side === 'de', gl = de ? 2 : c.tag === 'HT' ? 6 : c.tag === 'MT' ? 5 : 4;
   F(L - gl - 1, 1, 1, bw - 2, pal.shade); F(L - gl, 1, gl - 1, bw - 2, pal.light); F(L - gl, bw - 2, gl - 1, 1, pal.base);
   for (let i = 0; i < 3; i++) F(3 + i * 2, 2, 1, bw - 4, pal.dark);
   F(L - 2, 1, 1, 1, pal.accent); F(L - 2, bw - 2, 1, 1, pal.accent);
   F(10, 1, 4, 1, pal.shade); F(10, bw - 2, 4, 1, pal.dark);
   if (c.tag === 'HT') { for (let k = 0; k < 3; k++) F(L - gl + 1, 2 + k * 3, 1, 1, pal.dark); F(9, 2, 1, bw - 4, pal.shade); }
   if (c.tag === 'LT') F(L - gl - 3, 2, 1, 1, pal.dark);
+  const my = Math.floor(bw / 2);
+  if (de) {   // Panzer III / IV / Tiger I: boxy hull, vertical front plate, visor and hull MG, engine hatches
+    F(L - 3, 1, 1, bw - 2, pal.shade); F(L - 5, 2, 2, 1, pal.dark); F(L - 5, bw - 4, 1, 1, pal.dark); F(L - 4, my, 1, 1, pal.dark);
+    F(5, 2, 4, bw - 4, pal.shade); F(6, 3, 2, bw - 6, pal.dark);
+    if (c.tag === 'HT') { F(L - 9, 2, 2, bw - 4, pal.light); F(1, 3, 2, 2, pal.accent); F(1, bw - 5, 2, 2, pal.accent); }
+    if (c.tag === 'LT') F(L - 8, 2, 2, 2, pal.dark);
+  } else if (c.tag === 'MT') {   // T-34-85: sloped glacis, driver hatch, external fuel tanks
+    F(L - gl - 3, my - 1, 2, 2, pal.dark); F(L - gl - 3, my, 1, 1, pal.light);
+    F(5, 1, 6, 2, pal.dark); F(6, 1, 4, 1, pal.shade); F(5, bw - 3, 6, 2, pal.dark); F(6, bw - 3, 4, 1, pal.shade);
+  } else if (c.tag === 'HT') {   // IS-2: pike nose, ridge, hull MG
+    g.clearRect(L - 1, 0, 1, 2); g.clearRect(L - 1, bw - 2, 1, 2); g.clearRect(L - 2, 0, 1, 1); g.clearRect(L - 2, bw - 1, 1, 1);
+    F(L - gl, my, gl - 1, 1, pal.base); F(L - 1, my - 1, 1, 3, pal.light); F(L - gl - 2, my - 3, 2, 2, pal.dark);
+    F(4, 1, 5, 2, pal.dark); F(5, 1, 3, 1, pal.shade); F(4, bw - 3, 5, 2, pal.dark); F(5, bw - 3, 3, 1, pal.shade);
+  } else {   // BT-7: wide sloped nose, fenders, rear radiator
+    F(2, 1, L - 4, 1, pal.light); F(2, bw - 2, L - 4, 1, pal.shade); F(L - gl - 2, my - 1, 2, 2, pal.dark);
+  }
   spriteCache[key] = cv; return cv;
 }
 function paintTurret(g, c, pal, rc) {
@@ -377,17 +395,32 @@ function paintTurret(g, c, pal, rc) {
     F(bx, by + o, bl, bw, pal.dark);
     if (bw > 2) F(bx, by + o + 1, bl - 1, bw - 2, pal.shade); else F(bx, by + o, bl - 1, 1, pal.shade);
   }
-  if (c.tag === 'HT') { F(bx + bl - 4, by - 1, 4, bw + 2, pal.dark); F(bx + bl - 3, by, 2, bw, pal.shade); }
-  else if (c.tag === 'MT') { const ex = bx + Math.floor(bl * 0.5); F(ex, by - 1, 4, bw + 2, pal.dark); F(ex + 1, by, 2, bw, pal.shade); }
-  else F(bx + bl - 2, by, 2, bw, pal.dark);
-  const ty = Math.floor((H - h) / 2);
+  const de = pal.side === 'de', ty = Math.floor((H - h) / 2), my = by + Math.floor(bw / 2);
+  if (de) {   // Pz IV / Tiger: double-baffle muzzle brake; Pz III: plain short gun
+    if (c.tag === 'LT') F(bx + bl - 2, by, 2, bw, pal.dark);
+    else { F(bx + bl - 5, by - 1, 2, bw + 2, pal.dark); F(bx + bl - 2, by - 1, 2, bw + 2, pal.dark); F(bx + bl - 4, by, 2, bw, pal.shade); }
+  } else if (c.tag === 'HT') { F(bx + bl - 4, by - 1, 4, bw + 2, pal.dark); F(bx + bl - 3, by, 2, bw, pal.shade); }   // IS-2 muzzle brake
+  else if (c.tag === 'LT') F(bx + bl - 2, by, 2, bw, pal.dark);
+  // T-34-85: plain long gun, no brake
+  if (de) {
+    // boxy turret: flat plates, rear stowage bustle, commander cupola, side plates
+    F(0, ty, w, h, pal.dark); F(1, ty + 1, w - 2, h - 2, pal.base); F(1, ty + 1, w - 2, 1, pal.light); F(1, ty + 1, 1, h - 2, pal.light);
+    F(1, ty + h - 2, w - 2, 1, pal.shade); F(w - 2, ty + 1, 1, h - 2, pal.shade);
+    F(0, ty + 2, 2, h - 4, pal.shade); F(0, ty + 2, 1, h - 4, pal.dark);
+    if (c.tag === 'MT') { F(2, ty - 0, w - 5, 1, pal.shade); F(2, ty + h - 1, w - 5, 1, pal.shade); }   // Pz IV turret Schuerzen
+    F(3, ty + 2, 3, 3, pal.dark); F(4, ty + 3, 1, 1, pal.light);   // cupola
+    F(w - 2, by - 1, 2, bw + 2, pal.dark); F(w - 3, by - 2, 1, bw + 4, pal.shade);   // mantlet
+    if (c.tag === 'HT') { F(w - 4, by - 3, 2, bw + 6, pal.dark); F(Math.floor(w / 2), ty + h - 5, 3, 2, pal.dark); }
+    return darkenIfWreck(g, g.canvas.width, H, pal);
+  }
   F(2, ty, w - 4, h, pal.dark); F(1, ty + 1, w - 2, h - 2, pal.dark); F(0, ty + 2, w, h - 4, pal.dark);
   F(2, ty + 1, w - 4, h - 2, pal.base); F(1, ty + 2, w - 2, h - 4, pal.base);
   F(2, ty + 1, w - 4, 1, pal.light); F(1, ty + 2, 1, h - 4, pal.light);
   F(2, ty + h - 2, w - 4, 1, pal.shade); F(w - 2, ty + 2, 1, h - 4, pal.shade);
   F(w - 2, by - 1, 2, bw + 2, pal.dark);
-  F(2, ty + 2, 3, 3, pal.shade); F(3, ty + 3, 1, 1, pal.dark);
-  F(Math.floor(w / 2), ty + h - 5, 2, 2, pal.shade);
+  if (c.tag === 'MT') { F(2, ty + 1, 4, 4, pal.dark); F(3, ty + 2, 2, 2, pal.light); F(Math.floor(w / 2), ty + h - 5, 3, 3, pal.shade); F(Math.floor(w / 2) + 1, ty + h - 4, 1, 1, pal.dark); }   // T-34-85: cast dome, commander cupola, loader hatch
+  else if (c.tag === 'HT') { F(w - 4, by - 2, 2, bw + 4, pal.dark); F(2, ty + 2, 3, 3, pal.dark); F(3, ty + 3, 1, 1, pal.light); F(5, ty + h - 4, 4, 1, pal.shade); F(Math.floor(w / 2), ty + h - 5, 3, 3, pal.shade); }   // IS-2: heavy mantlet, DShK cupola
+  else { F(2, ty + 2, 3, 3, pal.shade); F(3, ty + 3, 1, 1, pal.dark); F(0, my - 1, 1, 2, pal.dark); }   // BT-7: small turret, rear MG
 }
 const crateSprite = (() => {
   const c = mk(12, 12), g = c.getContext('2d'); const F = (x, y, w, h, col) => { g.fillStyle = col; g.fillRect(x, y, w, h); };
@@ -2714,7 +2747,7 @@ function destroyTank(t, ammoRack) {
   t.dead = true; t.hp = 0; t.burn = 14; t.mod = newMods(); t.turret += rand(-0.8, 0.8); t.speed = 0; t.angVel = 0;
   if (ammoRack) {
     t.turretGone = true;
-    const cv = mk(t.turCv.width, t.turCv.height); paintTurret(cv.getContext('2d'), t.c, PAL.wreck, 0);
+    const cv = mk(t.turCv.width, t.turCv.height); paintTurret(cv.getContext('2d'), t.c, palOf(t), 0);
     const pv = pivotOf(t);
     flyers.push({ cv, px: Math.floor(t.c.turret.w / 2), x: pv.x, y: pv.y, z: 0, vz: rand(110, 160), vx: rand(-45, 45), vy: rand(-45, 45), rot: t.angle + t.turret, vrot: rand(-9, 9), landed: false });
     fxExplosion(t.x, t.y, true); fxSparks(t.x, t.y, 0, Math.PI, 30, FIRE, 220);
@@ -3514,7 +3547,7 @@ function update(dt) {
 //  24. RENDERING: WORLD
 // =====================================================================
 function paintTank(t) {
-  const c = t.c, pal = t.isPlayer && !t.dead ? PAL.player : t.dead ? PAL.wreck : t.isAlly ? PAL.ally : c.boss ? BOSS_PAL[c.key] : PAL.enemy;
+  const c = t.c, pal = palOf(t);
   const g = t.hullCv.getContext('2d'); g.clearRect(0, 0, c.L, c.W);
   for (let s = 0; s < 2; s++) {
     const y0 = s === 0 ? 0 : c.W - c.trackW, ph = s === 0 ? t.phaseL : t.phaseR;
@@ -3522,7 +3555,8 @@ function paintTank(t) {
     g.fillStyle = pal.tread; const o = ((Math.floor(ph) % 3) + 3) % 3;
     for (let x = o; x < c.L; x += 3) g.fillRect(x, y0, 1, c.trackW);
     g.fillStyle = pal.edge; g.fillRect(0, s === 0 ? y0 : y0 + c.trackW - 1, c.L, 1); g.fillRect(0, y0, 1, c.trackW); g.fillRect(c.L - 1, y0, 1, c.trackW);
-    if (c.skirts) { const P = t.dead ? PAL.wreck : BOSS_PAL[c.key]; for (let x = 2; x < c.L - 2; x += 7) { g.fillStyle = P.dark; g.fillRect(x, y0, 6, c.trackW); g.fillStyle = P.shade; g.fillRect(x + 1, y0 + 1, 4, c.trackW - 2); g.fillStyle = P.light; g.fillRect(x + 1, s === 0 ? y0 + 1 : y0 + c.trackW - 2, 4, 1); } }
+    if (c.skirts || (pal.side === 'de' && c.tag === 'MT')) { const P = c.skirts && !t.dead ? BOSS_PAL[c.key] : pal; for (let x = 2; x < c.L - 2; x += 7) { g.fillStyle = P.dark; g.fillRect(x, y0, 6, c.trackW); g.fillStyle = P.shade; g.fillRect(x + 1, y0 + 1, 4, c.trackW - 2); g.fillStyle = P.light; g.fillRect(x + 1, s === 0 ? y0 + 1 : y0 + c.trackW - 2, 4, 1); } }
+    if (pal.side === 'de' && c.tag === 'HT') { g.fillStyle = pal.edge; for (let x = 3; x < c.L - 3; x += 4) g.fillRect(x, y0 + (s === 0 ? 1 : c.trackW - 3), 2, 2); }   // Tiger: interleaved road wheels
     if (t.mod.track > 0 && t.trackSide === s) { const gx = Math.floor(c.L * 0.3); g.clearRect(gx, y0, 4, c.trackW); g.fillStyle = '#ffd84a'; g.fillRect(gx + 1, y0 + (s ? c.trackW - 1 : 0), 1, 1); }
   }
   g.drawImage(hullSprite(c, pal), 0, c.trackW - 1);
@@ -3536,7 +3570,7 @@ function tintInto(t, key, src) {   // per-frame shaded copy of an animated sprit
   g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(8,6,4,0.45)'; g.fillRect(0, 0, d.width, d.height); g.globalCompositeOperation = 'source-over'; return d;
 }
 function drawTank(g, t) {
-  const c = t.c, x = Math.round(t.x), y = Math.round(t.y), Z = tankZ(c), pal = t.isPlayer && !t.dead ? PAL.player : t.dead ? PAL.wreck : t.isAlly ? PAL.ally : c.boss ? BOSS_PAL[c.key] : PAL.enemy;
+  const c = t.c, x = Math.round(t.x), y = Math.round(t.y), Z = tankZ(c), pal = palOf(t);
   paintTank(t);
   const body = hullSprite(c, pal), hullDk = tintInto(t, 'hullDk', t.hullCv), bodyDk = darkOf(body, 0.3), hx = -Math.floor(c.L / 2), hy = -Math.floor(c.W / 2);
   const sh = Math.round(Z.top * 0.5);
