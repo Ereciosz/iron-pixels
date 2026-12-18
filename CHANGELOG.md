@@ -1,5 +1,14 @@
 # Changelog
 
+## v14.4: heavy tank rework
+- **New heavy skill, JUGGERNAUT** (replaces FORTIFY):
+  - 2.5 s charge at +60% speed; cooldown 18 s. Activating it fixes broken tracks and engine.
+  - Rams during the charge do 3x damage, push the target 80% harder and always break its tracks. The heavy takes only 30% of the normal ram damage back.
+  - Upgrades: +50% ram damage, +0.5 s, -20% damage taken while charging, -15% cooldown.
+- **New heavy ammo, CANISTER** (replaces STUN):
+  - A shotgun cone of 7 pellets with about 210 px range; damage fades to half at max range.
+  - 12 shells. Measured: about 490 damage at 60 px and 385 at 120 px.
+
 ## v14.3: HESH slows
 - A tank burning from HESH drives 10% slower (top speed and acceleration) while it burns.
 

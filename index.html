@@ -202,9 +202,9 @@ CLASSES.light.ammo = [AMMO[0], Object.assign({}, AMMO[1], { dmg: 0.5 }),
 // HESH (MT): lobbed grenade, flies over cover, lands at the aim point (max range), splash damage that ignores armour angle
 CLASSES.medium.ammo = [AMMO[0], AMMO[1],
   { name:'HESH', pen:0, dmg:0.72, spd:1, norm:0, drop:0, ric:90, rl:1.55, max:10, lob:true, range:340, R:46, col:['#fff0d0','#ffc070','#e08a30'] }];
-// STUN (HT): HE-type shell; a direct hit stuns the target for 3 s (turret 60% slower, reload 50% slower; bosses half as long)
+// CANISTER (HT): shotgun cone of 7 pellets, short range; damage fades to half at max range
 CLASSES.heavy.ammo = [AMMO[0], AMMO[1],
-  Object.assign({}, AMMO[2], { name:'STUN', pen:0.4, dmg:0.75, spd:0.9, rl:0.85, stun:3, max:5, col:['#ffffff','#fff07a','#d8c020'] })];
+  { name:'CANISTER', pen:0.8, dmg:0.26, spd:0.95, norm:5, drop:0.4, ric:80, rl:0.9, max:12, pellets:7, spread:0.32, range:210, col:['#ffffff','#e8e0c8','#a89878'] }];
 // ---- enemy-only vehicles
 // SPG: hides far back and lobs shells (red warning circle) at anything its team can see; flees when you get close
 CLASSES.spg = { key:'spg', name:'ARTILLERY', tag:'SPG', model:'SPG', snd:2, desc:'',
@@ -227,7 +227,7 @@ const ELITE_CHANCE = 0.2, eliteOf = k => ELITES.find(x => x.k === k);
 // human players' tanks get these on top of the shared class (enemy heavies keep the base stats)
 const PLAYER_TUNE = { heavy: { maxSpeed: 42, maxRev: 16, accel: 50, hullTurn: 0.85, traverse: 1.25, hp: 2300, reload: 5.8, view: 280 } };
 function playerBase(k) { const b = CLASSES[k]; return Object.assign({}, b, { armor: Object.assign({}, b.armor) }, PLAYER_TUNE[k] || {}); }
-// limited special shells (STUN, HESH): counted per life; repair kits give 2 back
+// limited special shells (CANISTER, HESH): counted per life; repair kits give 2 back
 function initAmmo(t) { t.ammoLeft = (t.c.ammo || AMMO).map(a => a.max || Infinity); }
 const AM = (t, i) => (t.c.ammo || AMMO)[i];
 const STATS = [
@@ -1674,7 +1674,7 @@ const UPGRADES = [
 const SKILLS = {
   light:  { name: 'AFTERBURNER',  short: 'BOOST',  dur: 3, cd: 18, speed: 1.3, turn: 0.7 },
   medium: { name: 'FIELD REPAIR', short: 'REPAIR', dur: 5, cd: 35, heal: 0.2 },
-  heavy:  { name: 'FORTIFY',      short: 'SIEGE',  dur: 6, cd: 20, armor: 0.35 }
+  heavy:  { name: 'JUGGERNAUT',   short: 'CHARGE', dur: 2.5, cd: 18, speed: 1.6, ram: 3, dr: 0 }
 };
 UPGRADES.push(
   { k: 'sk_dur', cls: 'light',  name: 'AB: LONGER BURN',  desc: 'AFTERBURNER +1S' },
@@ -1683,17 +1683,17 @@ UPGRADES.push(
   { k: 'sk_pow', cls: 'medium', name: 'REPAIR: TOOLKIT',  desc: 'FIELD REPAIR HEALS +8% HP' },
   { k: 'sk_cd',  cls: 'medium', name: 'REPAIR: DRILLED',  desc: 'FIELD REPAIR -15% COOLDOWN' },
   { k: 'sk_x',   cls: 'medium', name: 'REPAIR: COVER',    desc: '-10% DAMAGE TAKEN WHILE REPAIRING' },
-  { k: 'sk_pow', cls: 'heavy',  name: 'SIEGE: PLATES',    desc: 'FORTIFY +10% ARMOR' },
-  { k: 'sk_dur', cls: 'heavy',  name: 'SIEGE: ANCHORS',   desc: 'FORTIFY LASTS +1.5S' },
-  { k: 'sk_x',   cls: 'heavy',  name: 'SIEGE: GEARING',   desc: '+25% TURRET TRAVERSE WHILE FORTIFIED' },
-  { k: 'sk_cd',  cls: 'heavy',  name: 'SIEGE: HYDRAULICS',desc: 'FORTIFY -15% COOLDOWN' });
+  { k: 'sk_pow', cls: 'heavy',  name: 'JUG: RAM PLATE',   desc: 'CHARGE RAMS +50% DAMAGE' },
+  { k: 'sk_dur', cls: 'heavy',  name: 'JUG: BIG TANKS',   desc: 'CHARGE LASTS +0.5S' },
+  { k: 'sk_x',   cls: 'heavy',  name: 'JUG: BRACED',      desc: '-20% DAMAGE TAKEN WHILE CHARGING' },
+  { k: 'sk_cd',  cls: 'heavy',  name: 'JUG: OVERDRIVE',   desc: 'JUGGERNAUT -15% COOLDOWN' });
 function skillOf(p) {
   const b = SKILLS[p.c.key]; if (!b) return null;
   const u = k => (story && story.cls === p.c.key && story.ups[k]) || 0;
   return Object.assign({}, b, {
-    dur: b.dur + u('sk_dur') * (p.c.key === 'heavy' ? 1.5 : 1), cd: b.cd * (1 - 0.15 * u('sk_cd')),
+    dur: b.dur + u('sk_dur') * (p.c.key === 'heavy' ? 0.5 : 1), cd: b.cd * (1 - 0.15 * u('sk_cd')),
     turn: Math.min(1, (b.turn || 1) + 0.1 * u('sk_x')), heal: (b.heal || 0) + 0.08 * u('sk_pow'), dr: p.c.key === 'medium' ? 0.1 * u('sk_x') : 0,
-    armor: (b.armor || 0) + 0.1 * u('sk_pow'), trav: p.c.key === 'heavy' ? 1 + 0.25 * u('sk_x') : 1 });
+    ram: (b.ram || 0) + 0.5 * u('sk_pow'), jdr: p.c.key === 'heavy' ? 0.2 * u('sk_x') : 0 });
 }
 function useSkill() {
   const p = player; if (!p || p.dead || state !== 'play' || upMenu) return;
@@ -1714,8 +1714,9 @@ function activateSkill(p, quiet) {
     if (p.mod.track > 0) p.trackImmune = TRACK_IMMUNE; p.mod = newMods();
     SFX.repair(); say(p.x, p.y - 14, 'FIELD REPAIR', '#8cff7a', 1, 'MODULES FIXED', '#bfffb0');
   } else {
-    p.fortT = sk.dur; p.fortArm = sk.armor; p.fortTrav = sk.trav; p.fortFx = 0;
-    SFX.siege(true); say(p.x, p.y - 16, 'SIEGE MODE', '#ffb040', 2); shake = Math.max(shake, 2);
+    p.jugT = sk.dur; p.jugRam = sk.ram; p.jugDR = sk.jdr; p.mod.track = 0; p.mod.engine = 0;
+    SFX.boost(); SFX.siege(true); say(p.x, p.y - 16, 'JUGGERNAUT', '#ff7a3a', 2); shake = Math.max(shake, 3);
+    for (let i = 0; i < 18; i++) { const a = i / 18 * TAU; addP({ x: p.x + Math.cos(a) * 12, y: p.y + Math.sin(a) * 12, vx: Math.cos(a) * 40, vy: Math.sin(a) * 40, life: 0.45, size: 2, grow: 3, drag: 3, col: curMap.dust, a: 0.45 }); }
   }
 }
 // corners of the fortify outriggers in world space (k = deploy progress 0..1)
@@ -1750,6 +1751,14 @@ function updateSkill(p, dt) {
     p.repT -= dt; p.hp = Math.min(p.c.hp, p.hp + p.repRate * dt);
     if (Math.random() < dt * 18) addP({ x: p.x + rand(-8, 8), y: p.y + rand(-6, 6), vx: rand(-5, 5), vy: rand(-26, -12), life: rand(0.4, 0.8), size: 1, drag: 1, col: Math.random() < 0.3 ? '#ffffff' : '#8cff7a', a: 1 });
     if (Math.random() < dt * 6) fxSparks(p.x + rand(-6, 6), p.y + rand(-4, 4), rand(0, TAU), 1, 3, ['#ffffff', '#fff0a0', '#ffc040'], 70);
+  }
+  if (p.jugT > 0) {   // charge: exhaust flames, dust wake, glowing ram plate
+    p.jugT -= dt;
+    const ca = Math.cos(p.angle), sa = Math.sin(p.angle), rx = p.x - ca * p.c.L / 2, ry = p.y - sa * p.c.L / 2, fx = p.x + ca * (p.c.L / 2 + 2), fy = p.y + sa * (p.c.L / 2 + 2);
+    for (let i = 0; i < 2; i++) addP({ x: rx + rand(-3, 3), y: ry + rand(-3, 3), vx: -ca * rand(40, 80) + rand(-12, 12), vy: -sa * rand(40, 80) + rand(-12, 12), life: rand(0.12, 0.3), size: rand(1, 3) | 0, drag: 2, cols: FIRE });
+    if (Math.random() < dt * 20) addP({ x: rx + rand(-8, 8), y: ry + rand(-8, 8), vx: -ca * 25 + rand(-10, 10), vy: -sa * 25 + rand(-10, 10), life: rand(0.5, 0.9), size: 2, grow: 5, drag: 1, col: curMap.dust, a: 0.4 });
+    if (Math.random() < dt * 14) fxSparks(fx + rand(-6, 6) * -sa, fy + rand(-6, 6) * ca, p.angle, 0.8, 2, SPARK, 120);
+    if (p.jugT <= 0) p.speed *= 0.7;
   }
   const was = p.fortAnim || 0;
   if (p.fortT > 0) {
@@ -1850,7 +1859,7 @@ function endlessTick(dt) {
 }
 function openSwapMenu() {
   if (!story || !story.endless || !story.swapPending || state !== 'play' || upMenu) return;
-  const desc = { light: 'FAST SCOUT, BURST GUN, AFTERBURNER', medium: 'ALL-ROUNDER, HESH GRENADES, FIELD REPAIR', heavy: 'SLOW FORTRESS, STUN SHELLS, FORTIFY' };
+  const desc = { light: 'FAST SCOUT, BURST GUN, AFTERBURNER', medium: 'ALL-ROUNDER, HESH GRENADES, FIELD REPAIR', heavy: 'SLOW FORTRESS, CANISTER SHOT, JUGGERNAUT CHARGE' };
   upMenu = { swap: true, choices: ['light', 'medium', 'heavy'].filter(k => k !== story.cls).map(k => ({ k: 'swap', cls: k, name: CLASSES[k].name, desc: desc[k] })) };
   SFX.powerup(); engineUpdate(false, null, 0, 0); touch.stickId = touch.fireId = touch.aimStickId = null; wantFire = 0;
 }
@@ -2212,15 +2221,18 @@ function ramCheck(t, o, m) {
   const ms = t.c.mass, mo = o.c.mass, base = closing * closing * 0.0025;
   let dO = base * ms * (ms / (ms + mo)) * 0.6, dS = base * mo * (mo / (ms + mo)) * 0.08;
   if (Math.cos(t.angle) * -m.nx + Math.sin(t.angle) * -m.ny > 0.7) dS *= 0.6;   // ramming front-first protects the rammer
+  const jug = t.jugT > 0;
+  if (jug) { dO *= t.jugRam || 3; dS *= 0.3; }   // JUGGERNAUT: big hits, barely hurts the rammer
   t.ramT = o.ramT = 0.6;
   const push = closing * (ms / (ms + mo)) * 1.1 * Math.min(2, Math.sqrt(ms / mo));
-  o.svx -= m.nx * push; o.svy -= m.ny * push; t.speed *= 0.45;
+  o.svx -= m.nx * push * (jug ? 1.8 : 1); o.svy -= m.ny * push * (jug ? 1.8 : 1); t.speed *= jug ? 0.8 : 0.45;
   const cx = (t.x + o.x) / 2, cy = (t.y + o.y) / 2;
   fxSparks(cx, cy, Math.atan2(-m.ny, -m.nx), 1.4, 22, SPARK, 180); fxSmoke(cx, cy, 6, curMap.dust, 25, 0.8, 2, 5, 0.5);
   atPos(cx, cy, SFX.ram); if (t.isPlayer || o.isPlayer) shake = Math.max(shake, 2 + closing / 25);
-  if ((t.isPlayer || o.isPlayer) && closing > 30) addText(cx, cy - 12, 'RAM!', '#ffd84a', 1);
+  if ((t.isPlayer || o.isPlayer) && closing > 30) addText(cx, cy - 12, jug ? 'CRUSH!' : 'RAM!', jug ? '#ff7a3a' : '#ffd84a', jug ? 2 : 1);
+  if (jug) { shake = Math.max(shake, 6); fxSparks(cx, cy, Math.atan2(-m.ny, -m.nx), 2, 30, FIRE, 220); }
   dO = Math.round(dO); dS = Math.round(dS);
-  if (dO > 0 && !o.dead) { dealDamage(o, Math.min(Math.ceil(o.hp), dO), { owner: t }, '#ffb060'); if (!o.dead && dO > 80 && !(o.trackImmune > 0) && Math.random() < 0.3) { o.mod.track = TRACK_REPAIR; o.trackSide = Math.random() < 0.5 ? 0 : 1; if (o.isPlayer || o.vis) addText(o.x, o.y + 10, 'TRACKED!', '#ffd84a'); } }
+  if (dO > 0 && !o.dead) { dealDamage(o, Math.min(Math.ceil(o.hp), dO), { owner: t }, '#ffb060'); if (!o.dead && (jug || dO > 80) && !(o.trackImmune > 0) && (jug || Math.random() < 0.3)) { o.mod.track = TRACK_REPAIR; o.trackSide = Math.random() < 0.5 ? 0 : 1; if (o.isPlayer || o.vis) addText(o.x, o.y + 10, 'TRACKED!', '#ffd84a'); } }
   if (dS > 0 && !t.dead) dealDamage(t, Math.min(Math.ceil(t.hp), dS), { owner: o }, '#ffb060');
 }
 function resolveCollisions(t, depth = 0) {
@@ -2523,6 +2535,12 @@ function fireTank(t, dispOverride) {
     const aw = t.isPlayer ? aimWorld() : t.isP2 ? t.netAim : null, want = aw ? Math.hypot(aw.x - piv.x, aw.y - piv.y) : am.range;
     const d = clamp(want, 40, am.range) * (1 + (Math.random() * 2 - 1) * disp * 1.5);
     lobs.push({ x0: piv.x, y0: piv.y, x1: piv.x + Math.cos(a) * d, y1: piv.y + Math.sin(a) * d, t: 0, T: 0.35 + d / 420, h: 10 + d * 0.12, owner: t, dmg: c.dmg * am.dmg, R: am.R });
+  } else if (am.pellets) {
+    for (let i = 0; i < am.pellets; i++) {
+      const pa = ga + am.spread * (i / (am.pellets - 1) - 0.5) + disp * 0.6 * (Math.random() + Math.random() - 1), ps = spd * rand(0.92, 1.08);
+      shells.push({ x: piv.x, y: piv.y, vx: Math.cos(pa) * ps, vy: Math.sin(pa) * ps, dmg: c.dmg * am.dmg * (isFriend(t) ? 1 : ENEMY_DMG), pen0: c.pen * am.pen, cal: c.cal * 0.4, ammo: ai, am,
+        owner: t, dist: 0, max: am.range * rand(0.9, 1.1), ric: false, ign1: t, ign2: null, smokeAcc: 0, dead: false, pellet: true });
+    }
   } else shells.push({ x: piv.x, y: piv.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, dmg: c.dmg * am.dmg * (isFriend(t) ? 1 : ENEMY_DMG) * (t.shotDmgMul || 1), pen0: c.pen * am.pen, cal: c.cal, ammo: ai, am,
     owner: t, dist: 0, max: 950, ric: false, ign1: t, ign2: null, smokeAcc: 0, dead: false });
   const tipD = c.barrel + c.turret.w / 2 - 3;
@@ -2611,6 +2629,7 @@ function dealDamage(t, dmg, sh, col) {
   t.lastHurt = time;
   if (t.buffs && t.buffs.shield > 0) { dmg = Math.max(1, Math.round(dmg * 0.85)); t.shieldHit = 0.4; }
   if (t.repT > 0 && t.repDR) dmg = Math.max(1, Math.round(dmg * (1 - t.repDR)));
+  if (t.jugT > 0 && t.jugDR) dmg = Math.max(1, Math.round(dmg * (1 - t.jugDR)));
   if (!t.isPlayer) alertAI(t, sh.owner);
   t.hp -= dmg;
   const byPlayer = sh.owner === player || (sh.owner && sh.owner.isP2);
@@ -2646,14 +2665,14 @@ function shellHit(sh, hit, dx, dy) {
     sh.ric = true; sh.ign2 = t; sh.max = sh.dist + 110;
     fxSparks(hx, hy, Math.atan2(ry, rx), 0.6, 18, ['#ffffff', '#cfefff', '#ffe890', '#ffb040'], 220);
     atPos(hx, hy, SFX.ricochet);
-    if (byPlayer) addText(hx, hy, 'RICOCHET!', '#9fdcff', 1, r.ang + ' DEG');
-    else if (t.isPlayer) addText(hx, hy, 'BOUNCED!', '#8cff7a', 1, r.ang + ' DEG');
+    if (byPlayer && !sh.pellet) addText(hx, hy, 'RICOCHET!', '#9fdcff', 1, r.ang + ' DEG');
+    else if (t.isPlayer && !sh.pellet) addText(hx, hy, 'BOUNCED!', '#8cff7a', 1, r.ang + ' DEG');
     crit(t, hit, 'ric');
     return;
   }
   sh.dead = true;
   if (r.kind === 'pen') {
-    let dmg = Math.round(sh.dmg * rand(0.75, 1.25));
+    let dmg = Math.round(sh.dmg * rand(0.75, 1.25) * (am.pellets ? 1 - 0.5 * Math.min(1, sh.dist / am.range) : 1));
     fxSparks(hx, hy, back, 0.9, 14, FIRE, 140); fxSmoke(hx, hy, 8, '#3a3634', 20, 1.1, 2, 6, 0.7);
     if (am.he) { fxExplosion(hx, hy, false); atPos(hx, hy, SFX.he); }
     if (t.isPlayer) { SFX.hurt(); shake = Math.max(shake, 2.5 + dmg / 120); } else { atPos(hx, hy, SFX.pen); if (byPlayer) shake = Math.max(shake, 1.5 + dmg / 140); }
@@ -3129,7 +3148,7 @@ function driveTank(p, thr, trn, dt) {
   const eng = (p.mod.engine > 0 ? 0.5 : 1) * rb, onIce = isIce(p.x | 0, p.y | 0), grip = onIce ? 0.35 : 1;
   if (p.mod.track > 0) { thr = 0; trn = 0; }
   if (p.fortT > 0 || p.fortAnim > 0.3) { thr = 0; trn = 0; p.speed *= Math.exp(-dt * 8); }
-  const bst = (p.heshBurn > 0 ? HESH_BURN.slow : 1) * (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
+  const bst = (p.jugT > 0 ? SKILLS.heavy.speed : 1) * (p.heshBurn > 0 ? HESH_BURN.slow : 1) * (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
   let tgt = thr >= 0 ? thr * c.maxSpeed * eng * bst : thr * c.maxRev * eng * bst; tgt *= 1 - 0.3 * Math.abs(trn);
   const acc = ((Math.abs(tgt) > Math.abs(p.speed) && tgt * p.speed >= 0) ? c.accel : c.accel * 1.8) * eng * grip * bst * (p.isPlayer && dbg.accel ? 4 : 1);
   p.speed = approach(p.speed, tgt, acc * dt * (p.mod.track > 0 ? 3 : 1));
@@ -3690,11 +3709,11 @@ function drawHUD() {
     }
     const sk = skillOf(p);
     if (sk) {
-      const x = px + 3 * sw + 2, y = py - 15, lab = 'E ' + sk.name, w = textW(lab) + 10, ready = !(p.skCD > 0), act = p.abT > 0 || p.repT > 0 || p.fortT > 0;
+      const x = px + 3 * sw + 2, y = py - 15, lab = 'E ' + sk.name, w = textW(lab) + 10, ready = !(p.skCD > 0), act = p.abT > 0 || p.repT > 0 || p.jugT > 0;
       g.fillStyle = 'rgba(12,15,9,0.84)'; g.fillRect(x, y, w, 12);
       if (!ready) { g.fillStyle = act ? 'rgba(255,176,64,0.35)' : 'rgba(90,100,70,0.5)'; g.fillRect(x, y, Math.round(w * (1 - p.skCD / sk.cd)), 12); }
       border(x, y, w, 12, ready ? (Math.floor(time * 2) % 2 ? '#ffb040' : '#e6cf6a') : '#55633f');
-      drawText(g, ready ? lab : act ? sk.name + ' ' + Math.ceil(p.abT || p.repT || p.fortT) : sk.name + ' ' + Math.ceil(p.skCD), x + 5, y + 4, ready ? '#fff2b0' : act ? '#ffd080' : '#8f9a78', 1, null);
+      drawText(g, ready ? lab : act ? sk.name + ' ' + Math.ceil(p.abT || p.repT || p.jugT) : sk.name + ' ' + Math.ceil(p.skCD), x + 5, y + 4, ready ? '#fff2b0' : act ? '#ffd080' : '#8f9a78', 1, null);
       uiButtons.push({ x, y, w, h: 12, act: useSkill });
     }
   } else {
@@ -3709,11 +3728,11 @@ function drawHUD() {
     }
     const sk = skillOf(p);
     if (sk) {
-      const r = 14, x = Math.round(fb.x - fb.r - r - 6), y = Math.round(fb.y + fb.r - r), ready = !(p.skCD > 0), act = p.abT > 0 || p.repT > 0 || p.fortT > 0;
+      const r = 14, x = Math.round(fb.x - fb.r - r - 6), y = Math.round(fb.y + fb.r - r), ready = !(p.skCD > 0), act = p.abT > 0 || p.repT > 0 || p.jugT > 0;
       g.fillStyle = 'rgba(12,15,9,0.7)'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
       const n = 26, f = ready ? 1 : 1 - p.skCD / sk.cd;
       for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i / n * TAU; g.fillStyle = i / n <= f ? (ready ? '#ffb040' : act ? '#ffd080' : '#8f9a78') : '#3a3a30'; g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 2, 2); }
-      const lab = ready ? sk.short : String(Math.ceil(act ? (p.abT || p.repT || p.fortT) : p.skCD));
+      const lab = ready ? sk.short : String(Math.ceil(act ? (p.abT || p.repT || p.jugT) : p.skCD));
       drawText(g, lab, x - Math.floor(textW(lab) / 2), y - 2, ready ? '#ffd080' : '#bdb8a0', 1, null);
       uiButtons.unshift({ x: x - r - 2, y: y - r - 2, w: 2 * r + 4, h: 2 * r + 4, act: useSkill });
     }
@@ -4452,7 +4471,7 @@ function netSnapshot() {
   return {
     T: 'S', k: netKinds(), el: enemies.map(e => e.elite ? e.elite[0] : '-').join(''), lv: lives, rtt: r1(NET.rtt),
     e: enemies.map(e => { const r = netTankRow(e); r.push((e.dead ? 1 : 0) | (e.vis ? 2 : 0) | (e.turretGone ? 4 : 0) | (e.crushed ? 8 : 0) | (e.stunT > 0 ? 16 : 0)); if (e.c.boss) r.push(e.phase || 0, r2(e.windT || 0)); return r; }),
-    h: player ? [...netTankRow(player), (player.dead ? 1 : 0) | (player.abT > 0 ? 2 : 0) | (player.buffs.shield > 0 ? 4 : 0) | (player.fortT > 0 ? 8 : 0) | (player.turretGone ? 16 : 0), r2(player.fortAnim || 0)] : null,
+    h: player ? [...netTankRow(player), (player.dead ? 1 : 0) | (player.abT > 0 ? 2 : 0) | (player.buffs.shield > 0 ? 4 : 0) | (player.jugT > 0 ? 8 : 0) | (player.turretGone ? 16 : 0), r2(player.fortAnim || 0)] : null,
     a: al ? [...netTankRow(al), al.c.key] : null,
     g: p2 ? { life: p2.life, hp: Math.max(0, Math.round(p2.hp)), dead: p2.dead, mod: p2.mod, b: [r2(p2.buffs.boost), r2(p2.buffs.reload), r2(p2.buffs.shield)], st: r2(p2.stunT || 0), ts: p2.trackSide || 0,
       sp: enemies.some(e => e.seesP2 && !e.dead), rt: r2(p2.respawnT || 0) } : null,
@@ -4481,7 +4500,7 @@ function netApplySnap(m) {
   if (m.h && peer) {
     netTarget(peer, m.h); const f = m.h[5];
     if (f & 1) { if (!peer.dead) { peer.dead = true; peer.burn = 5; } } else peer.dead = false;
-    peer.abT = f & 2 ? 1 : 0; peer.buffs.shield = f & 4 ? 5 : 0; peer.fortT = f & 8 ? 1 : 0; peer.turretGone = !!(f & 16); peer.fortAnim = m.h[6];
+    peer.abT = f & 2 ? 1 : 0; peer.buffs.shield = f & 4 ? 5 : 0; peer.jugT = f & 8 ? 0.2 : 0; peer.turretGone = !!(f & 16); peer.fortAnim = m.h[6];
   }
   if (m.a) {
     let a = allies[0];
