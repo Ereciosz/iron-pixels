@@ -580,7 +580,8 @@ function polyInfo(poly) {
   let cx = 0, cy = 0; for (const p of poly) { cx += p.x; cy += p.y; } cx /= poly.length; cy /= poly.length;
   let r = 0; for (const p of poly) r = Math.max(r, Math.hypot(p.x - cx, p.y - cy)); return { cx, cy, r };
 }
-function addSolid(poly, kind) { solids.push(Object.assign({ poly, kind }, polyInfo(poly))); }
+let solidTag = { H: 8, face: 'plain' };   // height (world px) and facade style for the next addSolid()
+function addSolid(poly, kind) { solids.push(Object.assign({ poly, kind, H: solidTag.H, face: solidTag.face }, polyInfo(poly))); }
 // road distance with a coarse spatial grid, so pixels far from any road skip the segment loop
 function makeRoadDist(segs) {
   const C = 32, gw = Math.ceil(WW / C), gh = Math.ceil(WH / C), cells = Array.from({ length: gw * gh }, () => []);
@@ -1090,28 +1091,100 @@ function reachCell(c) {
   }
   return c;
 }
+// ---- 2.5D: every solid becomes a "prop": its top texture lifted by its height, with a shaded front face below.
+// The camera never rotates, so height is just a straight offset up the screen; props and tanks are drawn sorted by their base line.
+let props = [], groundDeco = null;
+const darkCache = new WeakMap();
+function darkOf(cv, a = 0.45) {   // shaded copy of a sprite, used for the side layers of stacked objects
+  let m = darkCache.get(cv); if (m && m[a]) return m[a]; if (!m) { m = {}; darkCache.set(cv, m); }
+  const d = mk(cv.width, cv.height), g = d.getContext('2d'); g.drawImage(cv, 0, 0);
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = `rgba(8,6,4,${a})`; g.fillRect(0, 0, d.width, d.height); return (m[a] = d);
+}
+function paintFacade(g, w, h, H, face, seed) {   // decorates the visible front face (rows h..h+H) of a rectangular prop
+  const R = mulberry32(seed | 0), F = (x, y, ww, hh, c) => { g.fillStyle = c; g.fillRect(x, y, ww, hh); };
+  g.save(); g.globalCompositeOperation = 'source-atop';
+  if (face === 'brick') for (let r = 0; r < H; r += 3) { F(0, h + r, w, 1, 'rgba(0,0,0,0.28)'); for (let x = (r / 3 & 1) * 3; x < w; x += 6) F(x, h + r, 1, 3, 'rgba(0,0,0,0.22)'); }
+  else if (face === 'logs') for (let r = 0; r < H; r += 3) { F(0, h + r, w, 1, 'rgba(0,0,0,0.35)'); F(0, h + r + 1, w, 1, 'rgba(255,220,170,0.08)'); }
+  else if (face === 'ribs') for (let x = 1; x < w; x += 3) F(x, h, 1, H, 'rgba(0,0,0,0.25)');
+  else if (face === 'panel') { for (let x = 0; x < w; x += 10) F(x, h, 1, H, 'rgba(0,0,0,0.3)'); F(2, h + 2, 3, 2, '#e8c030'); }
+  else if (face === 'concrete') F(0, h + H - 2, w, 2, 'rgba(0,0,0,0.25)');
+  else if (face === 'windows') {
+    for (let y = h + 3; y < h + H - 3; y += 5) for (let x = 3; x < w - 3; x += 6) { const lit = R() < 0.22; F(x, y, 3, 2, lit ? '#ffd88a' : '#1c2230'); if (lit) F(x, y, 3, 1, '#fff0c0'); }
+    const dx = Math.max(4, (w / 2 | 0) - 3); F(dx, h + H - 5, 6, 5, '#2a1e16'); F(0, h + H - 1, w, 1, 'rgba(0,0,0,0.4)');
+  } else if (face === 'ruin') {
+    for (let r = 0; r < H; r += 3) F(0, h + r, w, 1, 'rgba(0,0,0,0.25)');
+    for (let x = 0; x < w; x += 2 + (R() * 4 | 0)) { const bite = R() < 0.35 ? 1 + (R() * 4 | 0) : 0; if (bite) { g.globalCompositeOperation = 'destination-out'; F(x, 0, 2 + (R() * 3 | 0), bite, '#000'); g.globalCompositeOperation = 'source-atop'; } }
+    for (let i = 0; i < w / 14; i++) F(R() * (w - 4) | 0, h + 2 + (R() * (H - 5) | 0), 3, 3, '#14100c');
+  }
+  g.restore();
+}
+function extrude(top, H, face, round, seed = 0) {   // top texture -> sprite (w x h+H) with H stacked side layers
+  const w = top.width, h = top.height, cv = mk(w, h + H), g = cv.getContext('2d'), side = darkOf(top, 0.42);
+  for (let k = 0; k < H; k++) g.drawImage(side, 0, H - k);
+  const gr = g.createLinearGradient(0, h - 2, 0, h + H);
+  gr.addColorStop(0, 'rgba(0,0,0,0)'); gr.addColorStop(1, 'rgba(0,0,0,0.38)');
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = gr; g.fillRect(0, 0, w, h + H); g.globalCompositeOperation = 'source-over';
+  if (!round) { g.fillStyle = 'rgba(255,255,255,0.16)'; g.fillRect(0, h, w, 1); paintFacade(g, w, h, H, face, seed); }
+  g.drawImage(top, 0, 0);
+  if (!round) { g.fillStyle = 'rgba(255,255,255,0.12)'; g.fillRect(0, 0, w, 1); g.fillStyle = 'rgba(0,0,0,0.25)'; g.fillRect(0, h - 1, w, 1); }
+  return cv;
+}
+let crate3cv = null;
+const crate3 = () => crate3cv || (crate3cv = extrude(crateSprite, 7, 'plain', false));
+function buildProps() {
+  props = []; groundDeco = mk(WW, WH);
+  const gd = groundDeco.getContext('2d'); gd.drawImage(solidLayer, 0, 0);
+  const sh = mk(WW, WH), sg = sh.getContext('2d'); sg.fillStyle = '#000';
+  for (const s of solids) {
+    let x0 = WW, y0 = WH, x1 = 0, y1 = 0; for (const q of s.poly) { x0 = Math.min(x0, q.x); y0 = Math.min(y0, q.y); x1 = Math.max(x1, q.x); y1 = Math.max(y1, q.y); }
+    x0 = Math.floor(x0); y0 = Math.floor(y0); x1 = Math.ceil(x1); y1 = Math.ceil(y1);
+    const w = Math.max(1, x1 - x0), h = Math.max(1, y1 - y0), rect = s.poly.length === 4 && s.poly.every(q => (q.x === x0 || q.x === x1) && (q.y === y0 || q.y === y1));
+    const top = mk(w, h), tg = top.getContext('2d'), path = g => { g.beginPath(); s.poly.forEach((q, i) => i ? g.lineTo(q.x - x0, q.y - y0) : g.moveTo(q.x - x0, q.y - y0)); g.closePath(); };
+    if (!rect) { path(tg); tg.save(); tg.clip(); }
+    tg.drawImage(solidLayer, x0, y0, w, h, 0, 0, w, h); if (!rect) tg.restore();
+    if (!rect) { // round things: keep the solid layer's own soft outline pixels around the polygon
+      const t2 = mk(w + 4, h + 4), g2 = t2.getContext('2d'); g2.drawImage(solidLayer, x0 - 2, y0 - 2, w + 4, h + 4, 0, 0, w + 4, h + 4);
+      props.push({ x: x0 - 2, y: y0 - 2, w: w + 4, h: h + 4, H: s.H, base: y1, spr: extrude(t2, s.H, s.face, true) });
+      gd.clearRect(x0 - 2, y0 - 2, w + 4, h + 4);
+    } else {
+      props.push({ x: x0, y: y0, w, h, H: s.H, base: y1, spr: extrude(top, s.H, s.face, false, x0 * 7 + y0) });
+      gd.clearRect(x0, y0, w, h);
+    }
+    const len = Math.round(s.H * 0.55);   // shadow cast to the east / south-east
+    for (let i = 1; i <= len; i++) { sg.save(); sg.translate(x0 + i, y0 + i * 0.3); if (rect) sg.fillRect(0, 0, w, h); else { path(sg); sg.fill(); } sg.restore(); }
+  }
+  const tgc = terrain.getContext('2d'); tgc.globalAlpha = 0.26; tgc.drawImage(sh, 0, 0); tgc.globalAlpha = 1;
+  props.sort((a, b) => a.base - b.base);
+}
 function buildWorld(key) {
   const m = ensureMap(key); curMap = m; mapKey = key; MUS.step = 0; previewCache = null;
   solids = []; crates.length = 0; bushes.length = 0; flyers.length = 0; SL.fill(0);
   scorches.length = 0; parts.length = 0; shells.length = 0; texts.length = 0; tmT.fill(-1e9);
   terrain = genTerrain(m);
-  const bt = 8, st = m.style;
+  const bt = 8, st = m.style, wallFace = st === 'factory' ? 'ribs' : st === 'city' ? 'concrete' : 'brick';
+  solidTag = { H: st === 'factory' ? 12 : 9, face: st === 'factory' ? 'ribs' : 'brick' };
   for (const [x, y, w, h] of [[0, 0, WW, bt], [0, WH - bt, WW, bt], [0, 0, bt, WH], [WW - bt, 0, bt, WH]]) { if (st === 'factory') factoryWall(x, y, w, h); else stoneRect(x, y, w, h, st === 'winter'); addSolid(rectPoly(x, y, w, h), 'wall'); }
+  solidTag = { H: st === 'factory' ? 12 : st === 'city' ? 6 : 7, face: wallFace };
   for (const [x, y, w, h] of m.walls) { if (st === 'city') concreteRect(x, y, w, h); else if (st === 'factory') factoryWall(x, y, w, h); else stoneRect(x, y, w, h, st === 'winter'); addSolid(rectPoly(x, y, w, h), 'wall'); }
+  solidTag = { H: 10, face: 'brick' };
   if (m.statue) { const [x, y, w, h] = m.statue; stoneRect(x, y, w, h, false); addSolid(rectPoly(x, y, w, h), 'wall'); }
   for (const b of m.buildings) {
     const [x, y, w, h] = b;
+    solidTag = st === 'city' ? { H: 16 + Math.round((typeof b[4] === 'number' ? b[4] : hash2(x, y)) * 14), face: 'windows' } : st === 'winter' ? { H: 12, face: 'logs' }
+      : st === 'factory' ? (b[4] === 'container' ? { H: 10, face: 'ribs' } : { H: 8, face: 'panel' }) : { H: 11, face: 'ruin' };
     if (st === 'city') cityBuilding(x, y, w, h, b[4]); else if (st === 'winter') cabin(x, y, w, h);
     else if (st === 'factory') { if (b[4] === 'container') container(x, y, w, h, hash2(x, y)); else machine(x, y, w, h, hash2(y, x)); }
     else ruinBuilding(x, y, w, h);
     addSolid(rectPoly(x, y, w, h), 'wall');
   }
-  m.rocks.forEach(([x, y, r, kind], i) => rock(x, y, r, i + 1, st, kind));
+  m.rocks.forEach(([x, y, r, kind], i) => { solidTag = { H: kind === 'chimney' ? 38 : kind === 'silo' ? 26 : st === 'factory' ? 5 : clamp(Math.round(r * 0.45), 5, 11), face: 'round' }; rock(x, y, r, i + 1, st, kind); });
   solidLayer = mk(WW, WH);
   const sg = solidLayer.getContext('2d'), im = sg.createImageData(WW, WH); im.data.set(SL); sg.putImageData(im, 0, 0);
+  buildProps();
   for (const [x, y] of m.crates) crates.push(makeDestructible(x, y, 'crate'));
   m.cars.forEach(([x, y, v], i) => crates.push(makeDestructible(x, y, 'car', v === 1, i)));
   m.bushes.forEach(([x, y, r], i) => bushes.push({ x, y, r, cv: genFoliage(r, 300 + i + m.seed, st) }));
+  for (const cr of crates) cr.spr3 = cr.kind === 'car' ? extrude(cr.spr, 6, 'plain', true) : crate3();
   minimap = mk(MMW, MMH);
   const mg = minimap.getContext('2d'); mg.imageSmoothingEnabled = true;
   mg.drawImage(terrain, 0, 0, MMW, MMH); mg.drawImage(solidLayer, 0, 0, MMW, MMH);
@@ -3455,16 +3528,36 @@ function paintTank(t) {
   g.drawImage(hullSprite(c, pal), 0, c.trackW - 1);
   paintTurret(t.turCv.getContext('2d'), c, pal, Math.round(t.recoil));
 }
+// stacked tank: track layers, hull body layers, turret layers; each layer is the same top sprite lifted 1px (darker below the top)
+const tankZ = c => { const tH = Math.max(2, Math.round(c.W / 6)), bH = Math.max(1, Math.round(c.W / 8)), uH = Math.max(2, Math.round(c.W / 7)); return { tH, bH, uH, top: tH + bH + uH }; };
+function tintInto(t, key, src) {   // per-frame shaded copy of an animated sprite (tracks move, turret recoils)
+  let d = t[key]; if (!d || d.width !== src.width || d.height !== src.height) d = t[key] = mk(src.width, src.height);
+  const g = d.getContext('2d'); g.globalCompositeOperation = 'source-over'; g.clearRect(0, 0, d.width, d.height); g.drawImage(src, 0, 0);
+  g.globalCompositeOperation = 'source-atop'; g.fillStyle = 'rgba(8,6,4,0.45)'; g.fillRect(0, 0, d.width, d.height); g.globalCompositeOperation = 'source-over'; return d;
+}
 function drawTank(g, t) {
-  const c = t.c, x = Math.round(t.x), y = Math.round(t.y);
+  const c = t.c, x = Math.round(t.x), y = Math.round(t.y), Z = tankZ(c), pal = t.isPlayer && !t.dead ? PAL.player : t.dead ? PAL.wreck : t.isAlly ? PAL.ally : c.boss ? BOSS_PAL[c.key] : PAL.enemy;
   paintTank(t);
-  g.save(); g.translate(x + 2, y + 2); g.rotate(t.angle); g.fillStyle = 'rgba(0,0,0,0.28)'; g.fillRect(-c.L / 2, -c.W / 2, c.L, c.W); g.restore();
-  g.save(); g.translate(x, y); g.rotate(t.angle);
-  g.drawImage(t.hullCv, -Math.floor(c.L / 2), -Math.floor(c.W / 2));
-  if (c.boss && !t.dead) { g.fillStyle = `rgba(255,70,30,${0.5 + 0.35 * Math.sin(time * 6)})`; g.fillRect(-Math.floor(c.L / 2) + 2, -Math.floor(c.W / 4), 4, Math.floor(c.W / 2)); }
-  g.translate(c.turret.off, 0);
-  if (t.turretGone) { g.fillStyle = '#0c0b0a'; g.fillRect(-3, -3, 6, 6); g.fillStyle = '#3a3632'; g.fillRect(-4, -1, 1, 2); g.fillRect(3, -1, 1, 2); }
-  else { g.rotate(t.turret); g.drawImage(t.turCv, -Math.floor(c.turret.w / 2), -Math.floor(t.turCv.height / 2)); }
+  const body = hullSprite(c, pal), hullDk = tintInto(t, 'hullDk', t.hullCv), bodyDk = darkOf(body, 0.3), hx = -Math.floor(c.L / 2), hy = -Math.floor(c.W / 2);
+  const sh = Math.round(Z.top * 0.5);
+  g.save(); g.translate(x + sh, y + Math.round(sh * 0.4)); g.rotate(t.angle); g.fillStyle = 'rgba(0,0,0,0.26)'; g.fillRect(-c.L / 2, -c.W / 2, c.L, c.W); g.restore();
+  const M = g.getTransform(), at = z => { g.setTransform(M); g.translate(x, y - z); g.rotate(t.angle); };
+  const hullAt = (img, z, oy) => { at(z); g.drawImage(img, hx, hy + oy); };
+  g.save();
+  for (let z = 0; z < Z.tH; z++) hullAt(hullDk, z, 0);
+  hullAt(t.hullCv, Z.tH, 0);
+  for (let z = Z.tH + 1; z < Z.tH + Z.bH; z++) hullAt(bodyDk, z, c.trackW - 1);
+  hullAt(body, Z.tH + Z.bH, c.trackW - 1);
+  if (c.boss && !t.dead) { g.fillStyle = `rgba(255,70,30,${0.5 + 0.35 * Math.sin(time * 6)})`; g.fillRect(hx + 2, -Math.floor(c.W / 4), 4, Math.floor(c.W / 2)); }
+  const z0 = Z.tH + Z.bH;
+  if (t.turretGone) { g.translate(c.turret.off, 0); g.fillStyle = '#0c0b0a'; g.fillRect(-3, -3, 6, 6); g.fillStyle = '#3a3632'; g.fillRect(-4, -1, 1, 2); g.fillRect(3, -1, 1, 2); }
+  else {
+    const turDk = tintInto(t, 'turDk', t.turCv), tw = -Math.floor(c.turret.w / 2), th = -Math.floor(t.turCv.height / 2);
+    for (let z = z0 + 1; z <= z0 + Z.uH; z++) {
+      at(z); g.translate(c.turret.off, 0); g.rotate(t.turret);
+      g.drawImage(z === z0 + Z.uH ? t.turCv : turDk, tw, th);
+    }
+  }
   g.restore();
 }
 const inView = (x, y, m) => x > camX - m && x < camX + WVW + m && y > camY - m && y < camY + WVH + m;
@@ -3477,6 +3570,8 @@ function blit(g, img) {
   if (ex > sx && ey > sy) g.drawImage(img, sx, sy, ex - sx, ey - sy, sx - camX, sy - camY, ex - sx, ey - sy);
 }
 function showEnemy(e) { return e.vis || e.dead || state === 'garage' || mode !== 'combat'; }
+const SHELL_Z = 6;
+let ghostCv = null;   // shells are drawn at roughly barrel height
 function drawWorld() {
   const g = wctx;
   g.fillStyle = '#0d0f0b'; g.fillRect(0, 0, WVW, WVH);
@@ -3494,10 +3589,10 @@ function drawWorld() {
     g.globalAlpha = mk_.a * (1 - age / mk_.life); g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
   }
   g.globalAlpha = 1;
-  g.restore(); blit(g, solidLayer); g.save(); g.translate(-camX, -camY);
+  g.restore(); blit(g, groundDeco || solidLayer); g.save(); g.translate(-camX, -camY);
   for (const cr of crates) {
     if (!inView(cr.x, cr.y, 26)) continue;
-    if (cr.alive) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(cr.x + 2, cr.y + 2, cr.w, cr.h); g.drawImage(cr.spr, cr.x, cr.y); }
+    if (cr.alive) { g.fillStyle = 'rgba(0,0,0,0.3)'; g.fillRect(cr.x + 3, cr.y + 2, cr.w, cr.h); }
     else if (cr.wreck) g.drawImage(cr.wreck, cr.x, cr.y);
   }
   for (const kt of kits) {
@@ -3518,7 +3613,27 @@ function drawWorld() {
     g.fillStyle = 'rgba(255,255,255,0.5)'; g.fillRect(x - 4, y - 5, 9, 1);
     drawIcon(g, pu.type, x - 3, y - 3, '#101010');
   }
-  for (const e of enemies) if (showEnemy(e) && inView(e.x, e.y, 40)) drawTank(g, e);
+  // depth-sorted pass: props, crates and tanks by the y of their base line
+  const draw = [];
+  for (const pr of props) if (pr.x < camX + WVW && pr.x + pr.w > camX && pr.y - pr.H < camY + WVH && pr.y + pr.h > camY) draw.push({ y: pr.base, p: pr });
+  for (const cr of crates) if (cr.alive && inView(cr.x, cr.y, 30)) draw.push({ y: cr.y + cr.h, cr });
+  for (const e of enemies) if (showEnemy(e) && inView(e.x, e.y, 50)) draw.push({ y: e.y + 3, t: e });
+  if (state !== 'garage') { for (const a of allies) if (inView(a.x, a.y, 50)) draw.push({ y: a.y + 3, t: a, f: 1 }); if (peer && inView(peer.x, peer.y, 50)) draw.push({ y: peer.y + 3, t: peer, f: 1 }); }
+  if (state !== 'garage' && player) draw.push({ y: player.y + 3, t: player, f: 1 });
+  draw.sort((a, b) => a.y - b.y);
+  for (const d of draw) {
+    if (d.p) g.drawImage(d.p.spr, d.p.x, d.p.y - d.p.H);
+    else if (d.cr) { const H = d.cr.spr3.height - d.cr.h; g.drawImage(d.cr.spr3, d.cr.x, d.cr.y - H); }
+    else if (d.f) drawFriend(g, d.t); else drawTank(g, d.t);
+  }
+  if (state !== 'garage' && player && !player.dead) {   // see-through ghost when a building stands in front of the player
+    const r = Math.max(player.c.L, player.c.W) / 2 + 2, top = player.y - r - tankZ(player.c).top, bot = player.y + r;
+    if (props.some(pr => pr.base > player.y + 3 && pr.x < player.x + r && pr.x + pr.w > player.x - r && pr.y - pr.H < bot && pr.y + pr.h > top)) {
+      const S = 96; if (!ghostCv) ghostCv = mk(S, S); const gg = ghostCv.getContext('2d'); gg.setTransform(1, 0, 0, 1, 0, 0); gg.clearRect(0, 0, S, S);
+      gg.translate(S / 2 - Math.round(player.x), S * 0.6 - Math.round(player.y)); drawTank(gg, player);
+      g.globalAlpha = 0.4; g.drawImage(ghostCv, Math.round(player.x) - S / 2, Math.round(player.y) - S * 0.6); g.globalAlpha = 1;
+    }
+  }
   for (const e of enemies) if (e.c.boss && !e.dead && e.windT > 0 && showEnemy(e)) {
     const pv = pivotOf(e), ga = e.angle + e.turret, locked = e.windT < 0.35, h = castRay(pv.x, pv.y, Math.cos(ga), Math.sin(ga), 600, e, null), L = h ? h.t : 600;
     if (!locked || Math.floor(time * 20) % 2) {
@@ -3536,8 +3651,7 @@ function drawWorld() {
     const top = e.y - Math.max(e.c.L, e.c.W) / 2 - 4;
     for (let i = 0; i < 3; i++) { const a = time * 5 + i * TAU / 3; g.fillStyle = i % 2 ? '#fff07a' : '#ffffff'; g.fillRect(Math.round(e.x + Math.cos(a) * 7), Math.round(top + Math.sin(a) * 2), 2, 2); }
   }
-  if (state !== 'garage') { for (const a of allies) if (inView(a.x, a.y, 40)) drawFriend(g, a); if (peer && inView(peer.x, peer.y, 40)) drawFriend(g, peer); }
-  if (state !== 'garage' && player) { drawFortLegs(g, player, false); drawTank(g, player); drawFortLegs(g, player, true); if (!player.dead && player.buffs.shield > 0) drawShield(g, player); }
+  if (state !== 'garage' && player && !player.dead && player.buffs.shield > 0) drawShield(g, player);
   for (const f of flyers) {
     if (!inView(f.x, f.y, 40)) continue;
     const s = 1 + f.z / 45;
@@ -3547,7 +3661,9 @@ function drawWorld() {
   for (const b of bushes) {
     if (!inView(b.x, b.y, b.r + 4)) continue;
     const inside = state !== 'garage' && player && Math.hypot(player.x - b.x, player.y - b.y) < b.r * 0.95;
-    g.globalAlpha = inside ? 0.45 : 1; g.drawImage(b.cv, Math.round(b.x - b.cv.width / 2), Math.round(b.y - b.cv.height / 2));
+    const lift = Math.round(4 + b.r * 0.25);   // canopy floats above its ground shadow
+    g.globalAlpha = 0.22; g.fillStyle = '#000'; g.beginPath(); g.ellipse(Math.round(b.x + lift * 0.6), Math.round(b.y + 1), b.r * 0.85, b.r * 0.7, 0, 0, TAU); g.fill();
+    g.globalAlpha = inside ? 0.45 : 1; g.drawImage(b.cv, Math.round(b.x - b.cv.width / 2), Math.round(b.y - b.cv.height / 2) - lift);
   }
   g.globalAlpha = 1;
   if (curMap.style === 'factory') {
@@ -3572,10 +3688,10 @@ function drawWorld() {
     const sp = Math.hypot(sh.vx, sh.vy), dx = sh.vx / sp, dy = sh.vy / sp, len = Math.min(sh.dist, sh.ric ? 8 : 16) | 0, col = sh.am.col;
     for (let i = 0; i < len; i++) {
       g.globalAlpha = 1 - i / len; g.fillStyle = i < 2 ? col[0] : i < 6 ? col[1] : col[2];
-      g.fillRect(Math.round(sh.x - dx * i), Math.round(sh.y - dy * i), 1, 1);
+      g.fillRect(Math.round(sh.x - dx * i), Math.round(sh.y - dy * i) - SHELL_Z, 1, 1);
     }
     g.globalAlpha = 1; g.fillStyle = col[0];
-    if (sh.cal > 100) g.fillRect(Math.round(sh.x) - 1, Math.round(sh.y) - 1, 2, 2); else g.fillRect(Math.round(sh.x), Math.round(sh.y), 1, 1);
+    if (sh.cal > 100) g.fillRect(Math.round(sh.x) - 1, Math.round(sh.y) - 1 - SHELL_Z, 2, 2); else g.fillRect(Math.round(sh.x), Math.round(sh.y) - SHELL_Z, 1, 1);
   }
   for (const p of parts) {
     if (!inView(p.x, p.y, 20)) continue;
@@ -4234,7 +4350,8 @@ function drawGarage() {
     if (hov) { pv.phaseL += 0.4; pv.phaseR += 0.4; }
     const sc = ph >= 66 ? 2 : 1;
     g.save(); g.beginPath(); g.rect(x + 5, py + 1, cw - 10, ph - 2); g.clip();
-    g.translate(Math.round(x + cw / 2), Math.round(py + ph / 2 + 4 * sc)); g.scale(sc, sc); g.rotate(-Math.PI / 2);
+    g.translate(Math.round(x + cw / 2), Math.round(py + ph / 2 + 4 * sc)); g.scale(sc, sc);
+    pv.x = 0; pv.y = 0; pv.angle = -Math.PI / 2 + 0.7 + time * 0.35 + i * 2.1;   // slow turntable shows off the 3D look
     drawTank(g, pv); g.restore();
     let sy = py + ph + 6;
     const desc = wrapText(c.desc, cw - 12), reserve = ch > 170 ? desc.length * 7 + 15 : 13;

@@ -1,5 +1,15 @@
 # Changelog
 
+## v15.0: 2.5D graphics
+- Tanks are drawn as stacked voxel-style layers: tracks, hull and turret, with darker sides. Bigger tanks are taller.
+- Walls, buildings, containers, machines, rocks, chimneys and silos have real height and shaded front faces:
+  - city buildings have lit windows and doors; cabins have logs; walls have bricks; containers have ribs; ruins have broken tops.
+- Everything casts a shadow to the south-east, and tree canopies float above their shadows.
+- Props, crates and tanks are drawn in depth order, so buildings hide what is behind them. Your own tank shows through as a ghost when it's behind a building.
+- Shells fly at barrel height.
+- Garage: tanks spin slowly on a turntable.
+- Gameplay, collision and line of sight are unchanged (still 2D underneath).
+
 ## v14.6
 - FLAMER: no more reload click after every puff; +5% damage.
 - RECON FLARE cooldown 20 s -> 25 s.
