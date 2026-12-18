@@ -199,7 +199,7 @@ const AMMO = [
 CLASSES.light.ammo = [AMMO[0], Object.assign({}, AMMO[1], { dmg: 0.5 }),
   // FLAMER: hold fire for a short-range stream; tiny hits that ignore armour and stack burning (max 5).
   // No reload: the gun heats up instead. Overheat locks the whole gun until it has fully cooled.
-  { name:'FLAMER', pen:0, dmg:0.05, spd:0.42, norm:0, drop:0, ric:90, rl:0.06, flame:true, range:150, col:['#fff6c0','#ffa040','#ff4a20'] }];
+  { name:'FLAMER', pen:0, dmg:0.0525, spd:0.42, norm:0, drop:0, ric:90, rl:0.06, flame:true, range:150, col:['#fff6c0','#ffa040','#ff4a20'] }];
 const FLAME = { heat: 0.03, cool: 0.45, coolDelay: 0.35, overCool: 0.22, stackDps: 5, stackDur: 3, stackGap: 0.35, maxStacks: 5, slow: 0.9 };
 // HESH (MT): lobbed grenade, flies over cover, lands at the aim point (max range), splash damage that ignores armour angle
 CLASSES.medium.ammo = [AMMO[0], AMMO[1],
@@ -1676,7 +1676,7 @@ const UPGRADES = [
 ];
 // ---- tank skills (key E / SKILL button). Story upgrade cards with cls only show up for that class.
 const SKILLS = {
-  light:  { name: 'RECON FLARE',  short: 'FLARE',  dur: 5, cd: 20, radius: 500 },
+  light:  { name: 'RECON FLARE',  short: 'FLARE',  dur: 5, cd: 25, radius: 500 },
   medium: { name: 'FIELD REPAIR', short: 'REPAIR', dur: 5, cd: 35, heal: 0.2 },
   heavy:  { name: 'JUGGERNAUT',   short: 'CHARGE', dur: 2.5, cd: 18, speed: 1.6, ram: 3, dr: 0 }
 };
@@ -3322,7 +3322,7 @@ function updatePlayer(dt) {
   const target = c.disp * gunM * (1 + 1.6 * Math.abs(p.speed) / c.maxSpeed + 1.6 * Math.abs(p.angVel) / c.hullTurn + 0.9 * Math.abs(p.turretRate) / c.traverse);
   if (p.disp < target) p.disp = lerp(p.disp, target, Math.min(1, dt * 10));
   else p.disp = target + (p.disp - target) * Math.exp(-dt * 3 / c.aimTime);
-  if (p.reload > 0) { p.reload -= dt; if (p.reload <= 0) { p.reload = 0; SFX.reload(); p.readyFlash = 0.35; } }
+  if (p.reload > 0) { p.reload -= dt; if (p.reload <= 0) { p.reload = 0; if (!AM(p, p.ammo).flame) { SFX.reload(); p.readyFlash = 0.35; } } }
   p.readyFlash = Math.max(0, p.readyFlash - dt);
   if (isTouch && (touch.fireId !== null || (aimMode === 'stick' && touch.stickFire && Math.abs(diff) < 0.12))) wantFire = Math.max(wantFire, 0.05);
   if (p.burstLeft > 0) {   // follow-up rounds of a BURST trigger pull

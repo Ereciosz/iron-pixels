@@ -1,5 +1,9 @@
 # Changelog
 
+## v14.6
+- FLAMER: no more reload click after every puff; +5% damage.
+- RECON FLARE cooldown 20 s -> 25 s.
+
 ## v14.5: light tank rework, canister nerf
 - **New light skill, RECON FLARE** (replaces AFTERBURNER):
   - Fires a flare over your tank. For 5 s, every enemy within 500 px shows through fog and bushes and is pinged on the minimap; cooldown 20 s.
