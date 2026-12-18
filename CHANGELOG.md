@@ -1,6 +1,6 @@
 # Changelog
 
-## v15.1: historical tank looks
+## v15.1: historical tank looks (bolder: pointed Soviet noses, round domes; boxy German hulls with camo bands)
 - Player and allies: LT looks like a BT-7, MT like a T-34-85 (cast dome turret, cupola, fuel tanks), HT like an IS-2 (pike nose, heavy mantlet, muzzle brake).
 - Enemies: LT looks like a Pz III, MT like a Panzer IV (boxy turret, side skirts, double-baffle brake), HT like a Tiger I (square turret, flat front, interleaved wheels).
 - Looks only; stats and gameplay are unchanged.
