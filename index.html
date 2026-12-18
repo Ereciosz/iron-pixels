@@ -1457,7 +1457,7 @@ const fogOn = () => vision === 'fog' && mode === 'combat' && state !== 'garage';
 const cam = { x: 800, y: 550 };
 const enemies = [], shells = [], lobs = [], parts = [], texts = [], scorches = [], dmgInd = [], kits = [];
 const reloadTime = t => (t.isPlayer && dbg.reload) ? 0.25 : t.c.reload * (t.mod.gun > 0 ? 1.5 : 1) * (t.buffs && t.buffs.reload > 0 ? 0.85 : 1) * ((t.isPlayer || t.isP2) ? (AM(t, t.ammo).rl || 1) : 1);
-const BOSS_BURST = { shots: 4, dmg: 0.55, reload: 1.5, gap: 0.32 }, HESH_BURN = { dps: 18, dur: 5 }, HP_SEGS = 5, REGEN = { delay: 15, segTime: 6, moveMul: 0.25 };
+const BOSS_BURST = { shots: 4, dmg: 0.55, reload: 1.5, gap: 0.32 }, HESH_BURN = { dps: 18, dur: 5, slow: 0.9 }, HP_SEGS = 5, REGEN = { delay: 15, segTime: 6, moveMul: 0.25 };
 const ENEMY_DMG = 0.9, KIT_HEAL = 0.45, KIT_RESPAWN = 25, TRACK_REPAIR = 4.5, TRACK_IMMUNE = 8;
 let allTanks = [];
 let stats = null, lives = 3;
@@ -3129,7 +3129,7 @@ function driveTank(p, thr, trn, dt) {
   const eng = (p.mod.engine > 0 ? 0.5 : 1) * rb, onIce = isIce(p.x | 0, p.y | 0), grip = onIce ? 0.35 : 1;
   if (p.mod.track > 0) { thr = 0; trn = 0; }
   if (p.fortT > 0 || p.fortAnim > 0.3) { thr = 0; trn = 0; p.speed *= Math.exp(-dt * 8); }
-  const bst = (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
+  const bst = (p.heshBurn > 0 ? HESH_BURN.slow : 1) * (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
   let tgt = thr >= 0 ? thr * c.maxSpeed * eng * bst : thr * c.maxRev * eng * bst; tgt *= 1 - 0.3 * Math.abs(trn);
   const acc = ((Math.abs(tgt) > Math.abs(p.speed) && tgt * p.speed >= 0) ? c.accel : c.accel * 1.8) * eng * grip * bst * (p.isPlayer && dbg.accel ? 4 : 1);
   p.speed = approach(p.speed, tgt, acc * dt * (p.mod.track > 0 ? 3 : 1));

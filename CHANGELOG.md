@@ -1,5 +1,8 @@
 # Changelog
 
+## v14.3: HESH slows
+- A tank burning from HESH drives 10% slower (top speed and acceleration) while it burns.
+
 ## v14.2: leave confirmation
 - Esc and the GARAGE / LOBBY / LEAVE button now ask "LEAVE TO THE GARAGE?" first. The game pauses while the dialog is open, except in co-op. Esc or STAY keeps playing; Enter or LEAVE leaves.
 
