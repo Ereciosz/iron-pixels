@@ -1,5 +1,16 @@
 # Changelog
 
+## v14.5: light tank rework, canister nerf
+- **New light skill, RECON FLARE** (replaces AFTERBURNER):
+  - Fires a flare over your tank. For 5 s, every enemy within 500 px shows through fog and bushes and is pinged on the minimap; cooldown 20 s.
+  - Upgrades: +1 s, -15% cooldown, +100 px radius.
+- **New light ammo, FLAMER** (replaces BURST):
+  - Hold fire for a short-range stream (about 150 px, 14 puffs/s). Each puff does tiny damage, ignores armor and can't ricochet.
+  - Hits stack burning up to x5 (5 dps per stack, refreshed while you keep hitting); burning tanks are 10% slower.
+  - No reload, the gun heats up instead and cools after you stop. At 100% it overheats: the whole gun (all ammo) is locked for about 4.5 s until it's fully cold.
+  - The HUD shows HEAT/OVERHEAT, and enemy health bars show burn pips.
+- CANISTER pellet damage reduced by 23% (0.26 -> 0.2).
+
 ## v14.4: heavy tank rework
 - **New heavy skill, JUGGERNAUT** (replaces FORTIFY):
   - 2.5 s charge at +60% speed; cooldown 18 s. Activating it fixes broken tracks and engine.

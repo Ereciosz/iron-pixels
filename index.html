@@ -197,14 +197,16 @@ const AMMO = [
   { name:'HE',   pen:0.35, dmg:1.33, spd:0.85, norm:0, drop:0,    ric:90,    col:['#fff0d0','#ffa040','#ff4a20'], he:true }
 ];
 CLASSES.light.ammo = [AMMO[0], Object.assign({}, AMMO[1], { dmg: 0.5 }),
-  // BURST: 3 quick rounds per trigger pull, AP penetration, 40% damage each, wider spread
-  { name:'BURST', pen:1, dmg:0.4, spd:1.1, norm:5, drop:0.10, ric:70, rl:1.15, burst:3, bgap:0.13, bdisp:1.3, col:['#ffffff','#c8ff90','#40c040'] }];
+  // FLAMER: hold fire for a short-range stream; tiny hits that ignore armour and stack burning (max 5).
+  // No reload: the gun heats up instead. Overheat locks the whole gun until it has fully cooled.
+  { name:'FLAMER', pen:0, dmg:0.05, spd:0.42, norm:0, drop:0, ric:90, rl:0.06, flame:true, range:150, col:['#fff6c0','#ffa040','#ff4a20'] }];
+const FLAME = { heat: 0.03, cool: 0.45, coolDelay: 0.35, overCool: 0.22, stackDps: 5, stackDur: 3, stackGap: 0.35, maxStacks: 5, slow: 0.9 };
 // HESH (MT): lobbed grenade, flies over cover, lands at the aim point (max range), splash damage that ignores armour angle
 CLASSES.medium.ammo = [AMMO[0], AMMO[1],
   { name:'HESH', pen:0, dmg:0.72, spd:1, norm:0, drop:0, ric:90, rl:1.55, max:10, lob:true, range:340, R:46, col:['#fff0d0','#ffc070','#e08a30'] }];
 // CANISTER (HT): shotgun cone of 7 pellets, short range; damage fades to half at max range
 CLASSES.heavy.ammo = [AMMO[0], AMMO[1],
-  { name:'CANISTER', pen:0.8, dmg:0.26, spd:0.95, norm:5, drop:0.4, ric:80, rl:0.9, max:12, pellets:7, spread:0.32, range:210, col:['#ffffff','#e8e0c8','#a89878'] }];
+  { name:'CANISTER', pen:0.8, dmg:0.2, spd:0.95, norm:5, drop:0.4, ric:80, rl:0.9, max:12, pellets:7, spread:0.32, range:210, col:['#ffffff','#e8e0c8','#a89878'] }];
 // ---- enemy-only vehicles
 // SPG: hides far back and lobs shells (red warning circle) at anything its team can see; flees when you get close
 CLASSES.spg = { key:'spg', name:'ARTILLERY', tag:'SPG', model:'SPG', snd:2, desc:'',
@@ -1298,6 +1300,7 @@ const SFX = {
   wall() { noiz('lowpass', 900, 150, 0.8, 0.2, 0.55); tone('sine', 110, 60, 0.15, 0.35); },
   track() { tone('square', 260, 200, 0.08, 0.12); tone('square', 190, 150, 0.08, 0.12, 0.07); noiz('bandpass', 1800, 1200, 2, 0.12, 0.35); },
   fire() { noiz('bandpass', 500, 1400, 0.8, 0.6, 0.45); },
+  flame() { noiz('bandpass', 900, 500, 0.6, 0.05, 0.12, 0, null); },
   ram() { noiz('bandpass', 700, 260, 0.9, 0.35, 0.75, 0, A.shaper); tone('sawtooth', 140, 55, 0.3, 0.18); tone('square', 95, 45, 0.25, 0.15); noiz('highpass', 3000, 3000, 1, 0.08, 0.35); },
   whistle() { tone('sine', 1800, 500, 1.6, 0.06); tone('sine', 1810, 505, 1.6, 0.04); },
   powerup() { tone('square', 523, 523, 0.07, 0.08); tone('square', 784, 784, 0.07, 0.08, 0.06); tone('square', 1047, 1047, 0.07, 0.08, 0.12); tone('triangle', 1568, 2093, 0.3, 0.12, 0.18); },
@@ -1444,6 +1447,7 @@ function toggleMusic() { MUS.on = !MUS.on; SFX.ui(); }
 // =====================================================================
 //  11. GAME STATE
 // =====================================================================
+let flares = [];
 let state = 'garage', time = 0, garageT = 0, player = null, wantFire = 0, shake = 0, banner = null, mode = 'combat';
 let camX = 0, camY = 0, spotAcc = 0, lampT = 0, hurtT = 0, deadT = 0, loading = null, selClass = 'medium';
 const dbg = { open: false, god: false, accel: false, reload: false };
@@ -1488,7 +1492,7 @@ function refreshTanks() { allTanks = (player && state !== 'garage') ? enemies.co
 // =====================================================================
 //  12. MATCH FLOW
 // =====================================================================
-function spawnTargets() { allies = []; lobs.length = 0; pingCD = 0; pingT = 0; spawnEnemies(); for (const c of crates) c.alive = true; flyers.length = 0; resetPickups(); resetExplored(); refreshTanks(); }
+function spawnTargets() { allies = []; flares = []; lobs.length = 0; pingCD = 0; pingT = 0; spawnEnemies(); for (const c of crates) c.alive = true; flyers.length = 0; resetPickups(); resetExplored(); refreshTanks(); }
 // random enemy placement: walkable, clear of walls/crates/fires, spread out and away from the player spawn.
 // The map's class list (and story extras) still decides how many LT/MT/HT spawn.
 const SPAWN_SAFE = 520, ENEMY_GAP = 170;
@@ -1672,14 +1676,14 @@ const UPGRADES = [
 ];
 // ---- tank skills (key E / SKILL button). Story upgrade cards with cls only show up for that class.
 const SKILLS = {
-  light:  { name: 'AFTERBURNER',  short: 'BOOST',  dur: 3, cd: 18, speed: 1.3, turn: 0.7 },
+  light:  { name: 'RECON FLARE',  short: 'FLARE',  dur: 5, cd: 20, radius: 500 },
   medium: { name: 'FIELD REPAIR', short: 'REPAIR', dur: 5, cd: 35, heal: 0.2 },
   heavy:  { name: 'JUGGERNAUT',   short: 'CHARGE', dur: 2.5, cd: 18, speed: 1.6, ram: 3, dr: 0 }
 };
 UPGRADES.push(
-  { k: 'sk_dur', cls: 'light',  name: 'AB: LONGER BURN',  desc: 'AFTERBURNER +1S' },
-  { k: 'sk_cd',  cls: 'light',  name: 'AB: QUICK VENT',   desc: 'AFTERBURNER -15% COOLDOWN' },
-  { k: 'sk_x',   cls: 'light',  name: 'AB: GRIP KIT',     desc: 'LESS TURNING PENALTY WHILE BOOSTING' },
+  { k: 'sk_dur', cls: 'light',  name: 'FLARE: MAGNESIUM', desc: 'FLARE BURNS +1S' },
+  { k: 'sk_cd',  cls: 'light',  name: 'FLARE: QUICK LOAD', desc: 'RECON FLARE -15% COOLDOWN' },
+  { k: 'sk_x',   cls: 'light',  name: 'FLARE: HIGH ARC',  desc: 'FLARE RADIUS +100' },
   { k: 'sk_pow', cls: 'medium', name: 'REPAIR: TOOLKIT',  desc: 'FIELD REPAIR HEALS +8% HP' },
   { k: 'sk_cd',  cls: 'medium', name: 'REPAIR: DRILLED',  desc: 'FIELD REPAIR -15% COOLDOWN' },
   { k: 'sk_x',   cls: 'medium', name: 'REPAIR: COVER',    desc: '-10% DAMAGE TAKEN WHILE REPAIRING' },
@@ -1692,7 +1696,7 @@ function skillOf(p) {
   const u = k => (story && story.cls === p.c.key && story.ups[k]) || 0;
   return Object.assign({}, b, {
     dur: b.dur + u('sk_dur') * (p.c.key === 'heavy' ? 0.5 : 1), cd: b.cd * (1 - 0.15 * u('sk_cd')),
-    turn: Math.min(1, (b.turn || 1) + 0.1 * u('sk_x')), heal: (b.heal || 0) + 0.08 * u('sk_pow'), dr: p.c.key === 'medium' ? 0.1 * u('sk_x') : 0,
+    radius: (b.radius || 0) + 100 * u('sk_x'), heal: (b.heal || 0) + 0.08 * u('sk_pow'), dr: p.c.key === 'medium' ? 0.1 * u('sk_x') : 0,
     ram: (b.ram || 0) + 0.5 * u('sk_pow'), jdr: p.c.key === 'heavy' ? 0.2 * u('sk_x') : 0 });
 }
 function useSkill() {
@@ -1708,7 +1712,8 @@ function activateSkill(p, quiet) {
   const say = (...a) => { if (!quiet) addText(...a); };
   p.skCD = sk.cd; p.skDur = sk.dur;
   if (p.c.key === 'light') {
-    p.abT = sk.dur; p.abTurn = sk.turn; SFX.boost(); say(p.x, p.y - 14, 'AFTERBURNER', '#ffb040', 1);
+    p.flareT = sk.dur; launchFlare(p.x, p.y, sk.radius, sk.dur, true); say(p.x, p.y - 14, 'RECON FLARE', '#fff2b0', 1);
+    if (NET.role === 'host') netEv(['fl', r1(p.x), r1(p.y), sk.radius, sk.dur]);
   } else if (p.c.key === 'medium') {
     p.repT = sk.dur; p.repRate = p.c.hp * sk.heal / sk.dur; p.repDR = sk.dr;
     if (p.mod.track > 0) p.trackImmune = TRACK_IMMUNE; p.mod = newMods();
@@ -1739,8 +1744,36 @@ function regenTick(p, dt) {
   p.hp = Math.min(top, p.hp + seg / REGEN.segTime * (moving ? REGEN.moveMul : 1) * dt); p.regen = true;
   if (Math.random() < dt * 4) addP({ x: p.x + rand(-7, 7), y: p.y + rand(-5, 5), vx: 0, vy: rand(-16, -8), life: 0.6, size: 1, drag: 1, col: '#8cff7a', a: 0.8 });
 }
+// RECON FLARE: a light shell fired straight up; everything inside the circle shows through fog and bushes while it burns
+// (flares are declared with the game state)
+function launchFlare(x, y, r, dur, reveal) {
+  flares.push({ x, y, r, t: dur, T: dur, reveal, up: 0 }); SFX.ping();
+  for (let i = 0; i < 10; i++) addP({ x: x + rand(-3, 3), y: y + rand(-3, 3), vx: rand(-10, 10), vy: rand(-40, -20), life: rand(0.4, 0.8), size: 1, drag: 1, cols: FIRE });
+  if (reveal && NET.role !== 'guest') { const seen = enemies.filter(e => !e.dead && Math.hypot(e.x - x, e.y - y) < r); if (seen.length) { pingT = 2.5; pingMarks = seen.map(e => ({ x: e.x, y: e.y })); } }
+}
+function updateFlares(dt) {
+  for (const f of flares) {
+    f.t -= dt; f.up = Math.min(1, f.up + dt * 2.5);
+    if (f.reveal && NET.role !== 'guest') for (const e of enemies) if (!e.dead && Math.hypot(e.x - f.x, e.y - f.y) < f.r) e.revealT = Math.max(e.revealT || 0, 0.3);
+  }
+  flares = flares.filter(f => f.t > 0);
+}
+function drawFlares(g) {
+  for (const f of flares) {
+    const [ux, uy] = toUI(f.x, f.y), [rx] = toUI(f.x + f.r, f.y), R = rx - ux, k = f.t / f.T, fl = 0.75 + 0.25 * Math.sin(time * 23) * Math.sin(time * 7);
+    const sy = uy - 26 * f.up + 10 * (1 - k);   // hangs in the air, drifting down
+    g.globalAlpha = 0.07 * Math.min(1, f.t) * fl; g.fillStyle = '#fff6c8';
+    g.beginPath(); g.arc(ux, uy, R, 0, TAU); g.fill();
+    g.globalAlpha = 0.35 * Math.min(1, f.t); pxCircle(g, Math.round(ux), Math.round(uy), Math.round(R), '#fff2b0');
+    g.globalAlpha = 1; g.fillStyle = '#ffffff'; g.fillRect(Math.round(ux) - 1, Math.round(sy) - 1, 3, 3);
+    g.fillStyle = fl > 0.8 ? '#fff2b0' : '#ffd060'; g.fillRect(Math.round(ux) - 2, Math.round(sy), 1, 1); g.fillRect(Math.round(ux) + 2, Math.round(sy), 1, 1);
+    g.fillStyle = 'rgba(255,240,180,0.5)'; g.fillRect(Math.round(ux), Math.round(sy) + 2, 1, Math.max(0, Math.round(uy - sy - 2)));
+  }
+  g.globalAlpha = 1;
+}
 function updateSkill(p, dt) {
   p.skCD = Math.max(0, (p.skCD || 0) - dt);
+  if (p.flareT > 0) p.flareT = Math.max(0, p.flareT - dt);
   if (p.abT > 0) {   // afterburner flames from the exhaust
     p.abT -= dt;
     const rx = p.x - Math.cos(p.angle) * p.c.L / 2, ry = p.y - Math.sin(p.angle) * p.c.L / 2;
@@ -1859,7 +1892,7 @@ function endlessTick(dt) {
 }
 function openSwapMenu() {
   if (!story || !story.endless || !story.swapPending || state !== 'play' || upMenu) return;
-  const desc = { light: 'FAST SCOUT, BURST GUN, AFTERBURNER', medium: 'ALL-ROUNDER, HESH GRENADES, FIELD REPAIR', heavy: 'SLOW FORTRESS, CANISTER SHOT, JUGGERNAUT CHARGE' };
+  const desc = { light: 'FAST SCOUT, FLAMETHROWER, RECON FLARE', medium: 'ALL-ROUNDER, HESH GRENADES, FIELD REPAIR', heavy: 'SLOW FORTRESS, CANISTER SHOT, JUGGERNAUT CHARGE' };
   upMenu = { swap: true, choices: ['light', 'medium', 'heavy'].filter(k => k !== story.cls).map(k => ({ k: 'swap', cls: k, name: CLASSES[k].name, desc: desc[k] })) };
   SFX.powerup(); engineUpdate(false, null, 0, 0); touch.stickId = touch.fireId = touch.aimStickId = null; wantFire = 0;
 }
@@ -2046,8 +2079,10 @@ addEventListener('blur', () => { for (const kk in keys) keys[kk] = false; });
 const kb = { active: false, a: 0, d: 170 };
 function setMouse(e) { const cx = e.clientX * DPR, cy = e.clientY * DPR; if (kb.active && Math.hypot(cx - mouse.cx, cy - mouse.cy) > 6 * DPR) kb.active = false; mouse.cx = cx; mouse.cy = cy; mouse.x = cx / UIPX; mouse.y = cy / UIPX; }
 cvs.addEventListener('mousemove', setMouse);
+let mouseHeld = false;
+addEventListener('mouseup', e => { if (e.button === 0) mouseHeld = false; });
 cvs.addEventListener('mousedown', e => {
-  audioInit(); isTouch = false; setMouse(e);
+  audioInit(); isTouch = false; setMouse(e); if (e.button === 0) mouseHeld = true;
   if (e.button === 2) {   // right click: lock onto / release the target under the cursor (WoT-style auto-aim)
     if (state !== 'play') return;
     const t = enemyNear(mouse.cx / WPX + camX, mouse.cy / WPX + camY, 30);
@@ -2520,7 +2555,17 @@ function addText(x, y, text, col, sc = 1, sub = null, subCol = '#d8d2b8') {
 // =====================================================================
 //  20. COMBAT
 // =====================================================================
+// flamer heat: cools after a short pause; overheating locks every shell type until the gun is cold again
+function heatTick(p, dt) {
+  if (!p.heat && !p.overheat) return;
+  if (p.overheat) {
+    p.heat -= FLAME.overCool * dt;
+    if (Math.random() < dt * 14) { const piv = pivotOf(p), ga = p.angle + p.turret, tip = p.c.barrel + p.c.turret.w / 2; addP({ x: piv.x + Math.cos(ga) * tip, y: piv.y + Math.sin(ga) * tip, vx: rand(-6, 6), vy: rand(-18, -8), life: rand(0.5, 0.9), size: 1, grow: 3, drag: 1, col: '#8a8478', a: 0.5 }); }
+    if (p.heat <= 0) { p.heat = 0; p.overheat = false; if (p.isPlayer) { addText(p.x, p.y - 14, 'GUN COOLED', '#9fdcff', 1); SFX.reload(); } }
+  } else if (time - (p.lastFlameT || 0) > FLAME.coolDelay) p.heat = Math.max(0, p.heat - FLAME.cool * dt);
+}
 function fireTank(t, dispOverride) {
+  if (t.overheat && (t.isPlayer || t.isP2)) return;
   const c = t.c, ai = (t.isPlayer || t.isP2) ? t.ammo : 0, am = AM(t, ai), piv = pivotOf(t), ga = t.angle + t.turret;
   if (am.max && t.ammoLeft && !(t.ammoLeft[ai] > 0)) { if (t.isPlayer) { t.ammo = 0; SFX.ui(); } return; }
   if (am.max && t.ammoLeft) {
@@ -2535,6 +2580,10 @@ function fireTank(t, dispOverride) {
     const aw = t.isPlayer ? aimWorld() : t.isP2 ? t.netAim : null, want = aw ? Math.hypot(aw.x - piv.x, aw.y - piv.y) : am.range;
     const d = clamp(want, 40, am.range) * (1 + (Math.random() * 2 - 1) * disp * 1.5);
     lobs.push({ x0: piv.x, y0: piv.y, x1: piv.x + Math.cos(a) * d, y1: piv.y + Math.sin(a) * d, t: 0, T: 0.35 + d / 420, h: 10 + d * 0.12, owner: t, dmg: c.dmg * am.dmg, R: am.R });
+  } else if (am.flame) {
+    const fa = ga + rand(-0.13, 0.13) + disp * 0.3 * (Math.random() - 0.5), fs = spd * rand(0.85, 1.15);
+    shells.push({ x: piv.x, y: piv.y, vx: Math.cos(fa) * fs, vy: Math.sin(fa) * fs, dmg: c.dmg * am.dmg * (isFriend(t) ? 1 : ENEMY_DMG), pen0: 0, cal: 10, ammo: ai, am,
+      owner: t, dist: 0, max: am.range * rand(0.85, 1.1), ric: false, ign1: t, ign2: null, smokeAcc: 0, dead: false, flame: true });
   } else if (am.pellets) {
     for (let i = 0; i < am.pellets; i++) {
       const pa = ga + am.spread * (i / (am.pellets - 1) - 0.5) + disp * 0.6 * (Math.random() + Math.random() - 1), ps = spd * rand(0.92, 1.08);
@@ -2544,6 +2593,12 @@ function fireTank(t, dispOverride) {
   } else shells.push({ x: piv.x, y: piv.y, vx: Math.cos(a) * spd, vy: Math.sin(a) * spd, dmg: c.dmg * am.dmg * (isFriend(t) ? 1 : ENEMY_DMG) * (t.shotDmgMul || 1), pen0: c.pen * am.pen, cal: c.cal, ammo: ai, am,
     owner: t, dist: 0, max: 950, ric: false, ign1: t, ign2: null, smokeAcc: 0, dead: false });
   const tipD = c.barrel + c.turret.w / 2 - 3;
+  if (am.flame) {   // no muzzle blast, recoil or cannon sound: just heat and a hiss
+    t.reload = reloadTime(t); t.lastFlameT = time; t.shotT = 1.5;
+    if (t.isPlayer || t.isP2) { t.heat = (t.heat || 0) + FLAME.heat; if (t.heat >= 1) { t.heat = 1; t.overheat = true; if (t.isPlayer) { addText(t.x, t.y - 16, 'OVERHEAT!', '#ff5a3a', 2, 'GUN LOCKED', '#ffb090'); shake = Math.max(shake, 2); } atPos(t.x, t.y, SFX.track); } }
+    if (t.isPlayer && Math.random() < 0.35) SFX.flame(); else if (!t.isPlayer && Math.random() < 0.2) atPos(t.x, t.y, SFX.flame);
+    return;
+  }
   fxMuzzle(piv.x + Math.cos(ga) * tipD, piv.y + Math.sin(ga) * tipD, ga, c.cal);
   if (c.cal > 100) fxSmoke(t.x, t.y, 10, curMap.dust, 40, 0.9, 2, 4, 0.35);
   t.recoil = 3; t.shotT = 2.5;
@@ -2636,11 +2691,15 @@ function dealDamage(t, dmg, sh, col) {
   if (byPlayer && !t.isPlayer && !t.isP2) stats.dmg += dmg;
   if (t.isP2) netEv(['hit', r2(Math.atan2(sh.owner.y - t.y, sh.owner.x - t.x)), Math.min(8, 2 + dmg / 60), dmg]);
   if (t.isPlayer) { stats.taken += dmg; hurtT = 0.5; dmgInd.push({ a: Math.atan2(sh.owner.y - t.y, sh.owner.x - t.x), t: 1.6 }); }
-  if (byPlayer || t.isPlayer || t.isP2) addText(t.x, t.y - 10, '-' + dmg, (t.isPlayer || t.isP2) ? '#ff5a7a' : col, 2);
+  if ((byPlayer || t.isPlayer || t.isP2) && !sh.flame) addText(t.x, t.y - 10, '-' + dmg, (t.isPlayer || t.isP2) ? '#ff5a7a' : col, 2);
   if (t.hp <= 0 && !t.dead) destroyTank(t, false);
 }
 function shellHit(sh, hit, dx, dy) {
   const hx = sh.x, hy = sh.y, back = Math.atan2(-dy, -dx), am = sh.am, byPlayer = sh.owner === player || !!(sh.owner && sh.owner.isP2);
+  if (am.flame) {   // flames: no armour check, no ricochet; walls just stop them
+    if (hit.type !== 'solid') { const t = hit.obj; if (!t.dead && !(isFriend(sh.owner) && isFriend(t))) { dealDamage(t, Math.max(1, Math.round(sh.dmg * rand(0.8, 1.2))), sh, '#ffb060'); addFireStack(t, sh.owner); } }
+    fxSmoke(hx, hy, 2, '#5a5048', 8, 0.5, 1, 3, 0.35); sh.dead = true; return;
+  }
   if (hit.type === 'solid') {
     if (am.he && !sh.ric) { fxExplosion(hx, hy, false); atPos(hx, hy, SFX.he); heSplash(sh, hx, hy, null); }
     else {
@@ -2739,20 +2798,42 @@ function updateShells(dt) {
       if (!cr.alive || !rayCircle(sh.x, sh.y, dx, dy, endT, cr.cx, cr.cy, cr.r)) continue;
       if (rayPoly(sh.x, sh.y, dx, dy, endT, cr.poly)) { breakCrate(cr, dx, dy); sh.pen0 *= 0.9; }
     }
+    if (sh.flame) {   // flame puff: grows and fades as it flies
+      const k = sh.dist / sh.max;
+      if (Math.random() < 0.9) addP({ x: sh.x + rand(-2, 2) * (1 + k * 3), y: sh.y + rand(-2, 2) * (1 + k * 3), vx: sh.vx * 0.15 + rand(-8, 8), vy: sh.vy * 0.15 + rand(-8, 8), life: rand(0.12, 0.25), size: 1 + ((k * 3) | 0), drag: 2, cols: FIRE });
+      if (k > 0.6 && Math.random() < 0.15) addP({ x: sh.x, y: sh.y, vx: rand(-5, 5), vy: rand(-12, -4), life: rand(0.4, 0.7), size: 2, grow: 4, drag: 1, col: '#3a3634', a: 0.3 });
+      sh.smokeAcc = 0;
+    }
     sh.smokeAcc += endT;
     while (sh.smokeAcc > 9) { sh.smokeAcc -= 9; const b = sh.smokeAcc; addP({ x: sh.x + dx * (endT - b), y: sh.y + dy * (endT - b), vx: rand(-4, 4), vy: rand(-4, 4), life: rand(0.3, 0.6), size: 1, grow: 2, drag: 1, col: '#d8d2c2', a: 0.35 }); }
     sh.dist += endT;
     if (hit) { sh.x += dx * hit.t; sh.y += dy * hit.t; shellHit(sh, hit, dx, dy); }
     else {
       sh.x += dx * step; sh.y += dy * step;
-      if (sh.dist > sh.max || sh.x < 0 || sh.y < 0 || sh.x > WW || sh.y > WH) { sh.dead = true; fxSmoke(sh.x, sh.y, 3, '#c8c0b0', 8, 0.5, 1, 3, 0.4); }
+      if (sh.dist > sh.max || sh.x < 0 || sh.y < 0 || sh.x > WW || sh.y > WH) { sh.dead = true; if (!sh.flame) fxSmoke(sh.x, sh.y, 3, '#c8c0b0', 8, 0.5, 1, 3, 0.4); }
     }
   }
   for (let i = shells.length - 1; i >= 0; i--) if (shells[i].dead) shells.splice(i, 1);
 }
+function addFireStack(t, owner) {
+  if (t.dead || NET.role === 'guest') return;
+  t.fireStkT = FLAME.stackDur;
+  if ((t.fireStk || 0) < FLAME.maxStacks && time - (t.fireStkAt || 0) > FLAME.stackGap) {
+    t.fireStk = (t.fireStk || 0) + 1; t.fireStkAt = time; t.fireBy = owner;
+    const by = owner === player || (owner && owner.isP2);
+    if (by || t.isPlayer) addText(t.x, t.y + 12, 'BURN x' + t.fireStk, t.fireStk >= FLAME.maxStacks ? '#ff5a3a' : '#ff9a3a', 1).minor = true;
+  }
+}
 function updateMods(t, dt) {
   const m = t.mod;
   t.trackImmune = Math.max(0, (t.trackImmune || 0) - dt); if (t.stunT) t.stunT = Math.max(0, t.stunT - dt); if (t.revealT) t.revealT = Math.max(0, t.revealT - dt); if (t.stunImmune) t.stunImmune = Math.max(0, t.stunImmune - dt);
+  if (t.fireStk > 0 && !t.dead) {   // flamer stacks: damage grows with the stack count
+    t.fireStkT -= dt;
+    if (NET.role !== 'guest' && !(t.isPlayer && dbg.god)) { t.hp -= FLAME.stackDps * t.fireStk * dt; t.lastHurt = time; if (t.fireBy === player && !t.isPlayer) stats.dmg += FLAME.stackDps * t.fireStk * dt; }
+    if (Math.random() < dt * (8 + 8 * t.fireStk)) addP({ x: t.x + rand(-7, 7), y: t.y + rand(-6, 6), vx: rand(-5, 5), vy: rand(-22, -8), life: rand(0.2, 0.5), size: rand(1, 3) | 0, drag: 1, cols: FIRE });
+    if (t.fireStkT <= 0) t.fireStk = 0;
+    if (t.hp <= 0 && NET.role !== 'guest') { destroyTank(t, false); return; }
+  }
   if (t.heshBurn > 0 && !t.dead) {   // HESH afterburn: a little damage over time, with flames
     t.heshBurn -= dt;
     if (!(t.isPlayer && dbg.god) && NET.role !== 'guest') { t.hp -= HESH_BURN.dps * dt; t.lastHurt = time; }
@@ -3148,7 +3229,7 @@ function driveTank(p, thr, trn, dt) {
   const eng = (p.mod.engine > 0 ? 0.5 : 1) * rb, onIce = isIce(p.x | 0, p.y | 0), grip = onIce ? 0.35 : 1;
   if (p.mod.track > 0) { thr = 0; trn = 0; }
   if (p.fortT > 0 || p.fortAnim > 0.3) { thr = 0; trn = 0; p.speed *= Math.exp(-dt * 8); }
-  const bst = (p.jugT > 0 ? SKILLS.heavy.speed : 1) * (p.heshBurn > 0 ? HESH_BURN.slow : 1) * (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
+  const bst = (p.jugT > 0 ? SKILLS.heavy.speed : 1) * (p.heshBurn > 0 || p.fireStk > 0 ? HESH_BURN.slow : 1) * (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
   let tgt = thr >= 0 ? thr * c.maxSpeed * eng * bst : thr * c.maxRev * eng * bst; tgt *= 1 - 0.3 * Math.abs(trn);
   const acc = ((Math.abs(tgt) > Math.abs(p.speed) && tgt * p.speed >= 0) ? c.accel : c.accel * 1.8) * eng * grip * bst * (p.isPlayer && dbg.accel ? 4 : 1);
   p.speed = approach(p.speed, tgt, acc * dt * (p.mod.track > 0 ? 3 : 1));
@@ -3248,7 +3329,10 @@ function updatePlayer(dt) {
     p.burstT -= dt;
     if (p.burstT <= 0) { const am = AM(p, p.ammo); if (am.burst) { p.inBurst = true; fireTank(p); p.inBurst = false; p.burstT = am.bgap; p.burstLeft--; } else p.burstLeft = 0; }
   }
+  const amNow = AM(p, p.ammo), held = keys.Space || (mouseHeld && !isTouch) || (isTouch && touch.fireId !== null);
+  if (amNow.flame && held && p.reload <= 0 && !p.overheat && !upMenu && !quitAsk && !pauseOpen) fireTank(p);
   if (wantFire > 0) { wantFire -= dt; if (p.reload <= 0 && !(p.burstLeft > 0)) { fireTank(p); wantFire = 0; } }
+  heatTick(p, dt);
   p.recoil = Math.max(0, p.recoil - dt * 12);
   engineUpdate(true, c, Math.abs(thr), Math.abs(p.speed) / c.maxSpeed);
 }
@@ -3263,6 +3347,7 @@ function update(dt) {
   spotAcc += dt; if (spotAcc >= 0.2 && !G) { spotAcc = 0; updateSpotting(); }
   updateFog();
   if (bossTimer > 0 && !G) { bossTimer -= dt; if (bossTimer <= 0 && state !== 'garage') spawnBoss(); }
+  updateFlares(dt);
   if (!G) { updateStrikes(dt); for (const e of enemies) updateEnemy(e, dt); for (const a of allies.slice()) updateAlly(a, dt); }
   pingT = Math.max(0, pingT - dt);
   if (state === 'play' && mode === 'combat' && !G) {
@@ -3483,6 +3568,7 @@ function drawWorld() {
     g.fillStyle = '#ff3a2a'; g.fillRect(Math.round(s.x) - 3, Math.round(s.y), 7, 1); g.fillRect(Math.round(s.x), Math.round(s.y) - 3, 1, 7);
   }
   for (const sh of shells) {
+    if (sh.flame || (sh.am && sh.am.flame)) continue;   // flame puffs are drawn as particles
     const sp = Math.hypot(sh.vx, sh.vy), dx = sh.vx / sp, dy = sh.vy / sp, len = Math.min(sh.dist, sh.ric ? 8 : 16) | 0, col = sh.am.col;
     for (let i = 0; i < len; i++) {
       g.globalAlpha = 1 - i / len; g.fillStyle = i < 2 ? col[0] : i < 6 ? col[1] : col[2];
@@ -3509,6 +3595,7 @@ function eliteMark(g, x, y, k) {   // small diamond in the elite's colour
 }
 function drawWorldOverlay() {
   const g = ctx;
+  drawFlares(g);
   const small = K() < 1;
   drawPeerTag(g);
   for (const e of enemies) {
@@ -3531,6 +3618,7 @@ function drawWorldOverlay() {
     g.fillStyle = '#e8442e'; g.fillRect(x, y, Math.round(22 * f), 3); g.fillStyle = '#ff8a70'; g.fillRect(x, y, Math.round(22 * f), 1);
     const icons = (e.mod.track > 0 ? 'T' : '') + (e.mod.fire > 0 ? 'F' : '') + (e.mod.gun > 0 ? 'G' : '');
     if (icons) drawText(g, icons, x + 25, y - 1, '#ffd84a');
+    if (e.fireStk > 0) for (let i = 0; i < e.fireStk; i++) { g.fillStyle = Math.floor(time * 8 + i) % 2 ? '#ffd040' : '#ff5a20'; g.fillRect(x + 1 + i * 4, y + 5, 3, 2); }
   }
   if (mode === 'combat' && state !== 'garage') for (const e of enemies) {
     if (e.dead || showEnemy(e) || !e.seen) continue;
@@ -3655,9 +3743,16 @@ function drawHUD() {
     drawText(g, 'HP', px + 5, py + 15, '#bdb8a0', 1, null);
     hpBar(px + 22, py + 15, 80, 5, p);
     drawText(g, Math.max(0, Math.ceil(p.hp)), px + 107, py + 15, '#e8e8e0', 1, null);
-    drawText(g, 'RLD', px + 5, py + 24, '#bdb8a0', 1, null);
-    bar(px + 22, py + 24, 80, 5, rf, p.reload > 0 ? '#e0a030' : (p.readyFlash > 0 ? '#ffffff' : '#7fe07a'));
-    drawText(g, p.reload > 0 ? p.reload.toFixed(1) + 'S' : 'READY', px + 107, py + 24, p.reload > 0 ? '#e8c070' : '#8cff7a', 1, null);
+    if (AM(p, p.ammo).flame || p.overheat) {   // flamer: heat instead of reload
+      const h = p.heat || 0, ob = p.overheat && Math.floor(time * 5) % 2;
+      drawText(g, 'HEAT', px + 3, py + 24, p.overheat ? '#ff5a3a' : '#bdb8a0', 1, null);
+      bar(px + 22, py + 24, 80, 5, h, p.overheat ? (ob ? '#ff5a3a' : '#a02a18') : h > 0.7 ? '#ff8a30' : '#ffc040');
+      drawText(g, p.overheat ? 'OVERHEAT' : Math.round(h * 100) + '%', px + 107, py + 24, p.overheat ? '#ff5a3a' : '#ffc070', 1, null);
+    } else {
+      drawText(g, 'RLD', px + 5, py + 24, '#bdb8a0', 1, null);
+      bar(px + 22, py + 24, 80, 5, rf, p.reload > 0 ? '#e0a030' : (p.readyFlash > 0 ? '#ffffff' : '#7fe07a'));
+      drawText(g, p.reload > 0 ? p.reload.toFixed(1) + 'S' : 'READY', px + 107, py + 24, p.reload > 0 ? '#e8c070' : '#8cff7a', 1, null);
+    }
     const onIce = isIce(p.x | 0, p.y | 0);
     drawText(g, 'SPD ' + Math.round(Math.abs(p.speed) * 0.6) + (onIce ? ' ' + (curMap.slip || 'ICE') : isRoad(p.x | 0, p.y | 0) ? ' ROAD' : ' KM/H'), px + 5, py + 34, onIce ? '#9fdcff' : '#d0ccb4', 1, null);
     { const fm = p.fortT > 0 ? 1 + p.fortArm : 1, ar = k => Math.round(c.armor[k] * fm); drawText(g, `ARM ${ar('f')}/${ar('s')}/${ar('r')}`, px + 74, py + 34, fm > 1 ? '#ffb040' : '#d0ccb4', 1, null); }
@@ -3674,8 +3769,14 @@ function drawHUD() {
     hpBar(px + 14, py + 4, 50, 3, p);
     drawText(g, Math.max(0, Math.ceil(p.hp)), px + 67, py + 3, '#e8e8e0', 1, null);
     drawText(g, AM(p, p.ammo).name, px + 3, py + 10, AM(p, p.ammo).col[1], 1, null);
-    bar(px + 22, py + 11, 42, 3, rf, p.reload > 0 ? '#e0a030' : (p.readyFlash > 0 ? '#ffffff' : '#7fe07a'));
-    drawText(g, p.reload > 0 ? p.reload.toFixed(1) : 'RDY', px + 67, py + 10, p.reload > 0 ? '#e8c070' : '#8cff7a', 1, null);
+    if (AM(p, p.ammo).flame || p.overheat) {
+      const h = p.heat || 0, ob = p.overheat && Math.floor(time * 5) % 2;
+      bar(px + 22, py + 11, 42, 3, h, p.overheat ? (ob ? '#ff5a3a' : '#a02a18') : h > 0.7 ? '#ff8a30' : '#ffc040');
+      drawText(g, p.overheat ? 'HOT' : Math.round(h * 100) + '%', px + 67, py + 10, p.overheat ? '#ff5a3a' : '#ffc070', 1, null);
+    } else {
+      bar(px + 22, py + 11, 42, 3, rf, p.reload > 0 ? '#e0a030' : (p.readyFlash > 0 ? '#ffffff' : '#7fe07a'));
+      drawText(g, p.reload > 0 ? p.reload.toFixed(1) : 'RDY', px + 67, py + 10, p.reload > 0 ? '#e8c070' : '#8cff7a', 1, null);
+    }
     if (activeMods.length) {
       let mx = px + 3; const blink = Math.floor(time * 4) % 2 === 0;
       for (const [lab, key] of activeMods) { const s = lab + Math.ceil(p.mod[key]); drawText(g, s, mx, py + 17, blink ? '#ff5a3a' : '#ffb060', 1, null); mx += textW(s) + 5; }
@@ -3696,7 +3797,7 @@ function drawHUD() {
     }
   }
   // ammo slots
-  const pen = i => AM(p, i).max && p.ammoLeft ? 'x' + p.ammoLeft[i] : AM(p, i).lob ? 'ARC' : Math.round(c.pen * AM(p, i).pen);
+  const pen = i => AM(p, i).max && p.ammoLeft ? 'x' + p.ammoLeft[i] : AM(p, i).lob ? 'ARC' : AM(p, i).flame ? 'HOLD' : Math.round(c.pen * AM(p, i).pen);
   if (!T) {
     const sw = Math.max(50, ...[0, 1, 2].map(i => textW((i + 1) + ' ' + AM(p, i).name + ' ' + pen(i)) + 12));
     for (let i = 0; i < 3; i++) {
@@ -3709,11 +3810,11 @@ function drawHUD() {
     }
     const sk = skillOf(p);
     if (sk) {
-      const x = px + 3 * sw + 2, y = py - 15, lab = 'E ' + sk.name, w = textW(lab) + 10, ready = !(p.skCD > 0), act = p.abT > 0 || p.repT > 0 || p.jugT > 0;
+      const x = px + 3 * sw + 2, y = py - 15, lab = 'E ' + sk.name, w = textW(lab) + 10, ready = !(p.skCD > 0), act = p.flareT > 0 || p.repT > 0 || p.jugT > 0;
       g.fillStyle = 'rgba(12,15,9,0.84)'; g.fillRect(x, y, w, 12);
       if (!ready) { g.fillStyle = act ? 'rgba(255,176,64,0.35)' : 'rgba(90,100,70,0.5)'; g.fillRect(x, y, Math.round(w * (1 - p.skCD / sk.cd)), 12); }
       border(x, y, w, 12, ready ? (Math.floor(time * 2) % 2 ? '#ffb040' : '#e6cf6a') : '#55633f');
-      drawText(g, ready ? lab : act ? sk.name + ' ' + Math.ceil(p.abT || p.repT || p.jugT) : sk.name + ' ' + Math.ceil(p.skCD), x + 5, y + 4, ready ? '#fff2b0' : act ? '#ffd080' : '#8f9a78', 1, null);
+      drawText(g, ready ? lab : act ? sk.name + ' ' + Math.ceil(p.flareT || p.repT || p.jugT) : sk.name + ' ' + Math.ceil(p.skCD), x + 5, y + 4, ready ? '#fff2b0' : act ? '#ffd080' : '#8f9a78', 1, null);
       uiButtons.push({ x, y, w, h: 12, act: useSkill });
     }
   } else {
@@ -3728,22 +3829,22 @@ function drawHUD() {
     }
     const sk = skillOf(p);
     if (sk) {
-      const r = 14, x = Math.round(fb.x - fb.r - r - 6), y = Math.round(fb.y + fb.r - r), ready = !(p.skCD > 0), act = p.abT > 0 || p.repT > 0 || p.jugT > 0;
+      const r = 14, x = Math.round(fb.x - fb.r - r - 6), y = Math.round(fb.y + fb.r - r), ready = !(p.skCD > 0), act = p.flareT > 0 || p.repT > 0 || p.jugT > 0;
       g.fillStyle = 'rgba(12,15,9,0.7)'; g.beginPath(); g.arc(x, y, r, 0, TAU); g.fill();
       const n = 26, f = ready ? 1 : 1 - p.skCD / sk.cd;
       for (let i = 0; i < n; i++) { const a = -Math.PI / 2 + i / n * TAU; g.fillStyle = i / n <= f ? (ready ? '#ffb040' : act ? '#ffd080' : '#8f9a78') : '#3a3a30'; g.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 2, 2); }
-      const lab = ready ? sk.short : String(Math.ceil(act ? (p.abT || p.repT || p.jugT) : p.skCD));
+      const lab = ready ? sk.short : String(Math.ceil(act ? (p.flareT || p.repT || p.jugT) : p.skCD));
       drawText(g, lab, x - Math.floor(textW(lab) / 2), y - 2, ready ? '#ffd080' : '#bdb8a0', 1, null);
       uiButtons.unshift({ x: x - r - 2, y: y - r - 2, w: 2 * r + 4, h: 2 * r + 4, act: useSkill });
     }
   }
   // top-left info
   const tg = enemies.filter(e => !e.c.boss), alive = tg.filter(e => !e.dead).length;
-  const tl = story && story.endless ? `LEFT ${alive}` : T ? (story ? `KILLS ${tg.length - alive}/${tg.length}` : `KILLS ${tg.length - alive}/${tg.length}  DMG ${stats.dmg}`) : `TARGETS DESTROYED ${tg.length - alive}/${tg.length}`;
+  const tl = story && story.endless ? `LEFT ${alive}` : T ? (story ? `KILLS ${tg.length - alive}/${tg.length}` : `KILLS ${tg.length - alive}/${tg.length}  DMG ${Math.round(stats.dmg)}`) : `TARGETS DESTROYED ${tg.length - alive}/${tg.length}`;
   if (T) drawText(g, tl, 6, 6, '#f2e08a');
   else {
     drawText(g, tl, 6, 6, '#f2e08a');
-    drawText(g, `SHOTS ${stats.shots}  PEN ${stats.pens}  RICO ${stats.rics}  BLOCK ${stats.blocks}  DMG ${stats.dmg}  TAKEN ${stats.taken}`, 6, 14, '#c8c4ac');
+    drawText(g, `SHOTS ${stats.shots}  PEN ${stats.pens}  RICO ${stats.rics}  BLOCK ${stats.blocks}  DMG ${Math.round(stats.dmg)}  TAKEN ${stats.taken}`, 6, 14, '#c8c4ac');
     drawText(g, 'WASD DRIVE  MOUSE/ARROWS AIM  LMB/SPACE FIRE  RMB LOCK  1/2/3 AMMO', 6, 22, '#7d8a64');
   }
   {
@@ -3909,7 +4010,7 @@ function drawHUD() {
     else if (deadT > 0.6) {
       const over = lives <= 0, t1 = over ? 'GAME OVER' : 'VEHICLE DESTROYED', s1 = VW > 400 ? 3 : 2;
       drawText(g, t1, (VW - textW(t1, s1)) / 2, VH / 2 - 36, '#ff5a3a', s1);
-      const sub = over ? (story && story.endless ? `RUN OVER AT WAVE ${story.wave}  -  SCORE ${story.score}  -  BEST WAVE ${bestEndless.wave}` : story ? `CAMPAIGN OVER AT STAGE ${story.stage + 1}  -  SCORE ${story.score}  -  BEST ${bestScore}` : `ALL LIVES LOST  -  KILLS ${stats.kills}  DMG ${stats.dmg}`) : `LIVES LEFT ${lives}  -  DAMAGE DEALT ${stats.dmg}  TAKEN ${stats.taken}`;
+      const sub = over ? (story && story.endless ? `RUN OVER AT WAVE ${story.wave}  -  SCORE ${story.score}  -  BEST WAVE ${bestEndless.wave}` : story ? `CAMPAIGN OVER AT STAGE ${story.stage + 1}  -  SCORE ${story.score}  -  BEST ${bestScore}` : `ALL LIVES LOST  -  KILLS ${stats.kills}  DMG ${Math.round(stats.dmg)}`) : `LIVES LEFT ${lives}  -  DAMAGE DEALT ${stats.dmg}  TAKEN ${stats.taken}`;
       drawText(g, sub, (VW - textW(sub)) / 2, VH / 2 - 14, '#d8d2b8');
       for (let i = 0; i < MAX_LIVES; i++) drawHeart(g, Math.round(VW / 2 - MAX_LIVES * 3.5 + i * 7), VH / 2 - 6, i < lives ? '#ff4a3a' : '#3a2a26');
       const h = T ? 17 : 13, bb = [{ label: over ? (story && story.endless ? (T ? 'NEW RUN' : 'SPACE  NEW RUN') : story ? (T ? 'NEW CAMPAIGN' : 'SPACE  NEW CAMPAIGN') : (T ? 'RESTART' : 'SPACE  RESTART')) : (T ? 'RESPAWN' : 'SPACE  RESPAWN'), act: respawn, minW: 80 }, { label: T ? 'GARAGE' : 'ESC  GARAGE', act: toGarage, minW: 80 }];
@@ -4470,7 +4571,7 @@ function netSnapshot() {
   const p2 = peer, al = allies.find(a => !a.dead);
   return {
     T: 'S', k: netKinds(), el: enemies.map(e => e.elite ? e.elite[0] : '-').join(''), lv: lives, rtt: r1(NET.rtt),
-    e: enemies.map(e => { const r = netTankRow(e); r.push((e.dead ? 1 : 0) | (e.vis ? 2 : 0) | (e.turretGone ? 4 : 0) | (e.crushed ? 8 : 0) | (e.stunT > 0 ? 16 : 0)); if (e.c.boss) r.push(e.phase || 0, r2(e.windT || 0)); return r; }),
+    e: enemies.map(e => { const r = netTankRow(e); r.push((e.dead ? 1 : 0) | (e.vis ? 2 : 0) | (e.turretGone ? 4 : 0) | (e.crushed ? 8 : 0) | (e.stunT > 0 ? 16 : 0) | (e.fireStk > 0 ? 32 : 0)); if (e.c.boss) r.push(e.phase || 0, r2(e.windT || 0)); return r; }),
     h: player ? [...netTankRow(player), (player.dead ? 1 : 0) | (player.abT > 0 ? 2 : 0) | (player.buffs.shield > 0 ? 4 : 0) | (player.jugT > 0 ? 8 : 0) | (player.turretGone ? 16 : 0), r2(player.fortAnim || 0)] : null,
     a: al ? [...netTankRow(al), al.c.key] : null,
     g: p2 ? { life: p2.life, hp: Math.max(0, Math.round(p2.hp)), dead: p2.dead, mod: p2.mod, b: [r2(p2.buffs.boost), r2(p2.buffs.reload), r2(p2.buffs.shield)], st: r2(p2.stunT || 0), ts: p2.trackSide || 0,
@@ -4492,7 +4593,7 @@ function netApplySnap(m) {
     const e = enemies[i]; if (!e) return;
     netTarget(e, r); const f = r[5];
     if (f & 1) { if (!e.dead) { e.dead = true; e.burn = 5; } } else e.dead = false;
-    e.vis = !!(f & 2); e.turretGone = !!(f & 4); e.crushed = !!(f & 8); e.stunT = f & 16 ? 1 : 0;
+    e.vis = !!(f & 2); e.turretGone = !!(f & 4); e.crushed = !!(f & 8); e.stunT = f & 16 ? 1 : 0; e.fireStk = f & 32 ? 1 : 0; e.fireStkT = 0.3;
     if (e.c.boss) { e.phase = r[6] || 0; e.windT = r[7] || 0; }
   });
   boss = enemies.find(e => e.c.boss) || null;
@@ -4542,6 +4643,7 @@ function netReplay(ev) {
       } break;
       case 'm': fxMuzzle(e[1], e[2], e[3], e[4]); break;
       case 'c': atPos(e[1], e[2], () => SFX.cannon(e[3])); break;
+      case 'fl': launchFlare(e[1], e[2], e[3], e[4], false); break;
       case 's': if (SFX[e[1]]) atPos(e[2], e[3], SFX[e[1]]); break;
       case 'k': fxSparks(e[1], e[2], e[3], e[4], e[5], e[6], e[7]); break;
       case 'b': { const cr = crates[e[1]]; if (cr && cr.alive) breakCrate(cr, e[2], e[3]); } break;

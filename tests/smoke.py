@@ -67,8 +67,16 @@ with sync_playwright() as pw:
     pg.keyboard.press('Escape'); pg.wait_for_timeout(150)
     check('Esc asks before leaving', ok and not pg.evaluate(f"{G}.quitAsk") and pg.evaluate(f"{G}.state") == 'play')
 
+    # light tank: flamer heats up and overheats, recon flare reveals
+    pg.evaluate(f"{G}.deploy('light')"); pg.wait_for_timeout(2700)
+    pg.evaluate(f"(() => {{ const G = {G}, p = G.player; const al = G.enemies.filter(e => !e.dead); al.forEach((e, i) => {{ e.x = p.x + 260 + i * 12; e.y = p.y + (i % 2 ? 140 : -140); e.ai.think = 99; }}); }})()")
+    pg.keyboard.press('KeyE'); pg.wait_for_timeout(300)
+    check('recon flare reveals enemies in range', pg.evaluate(f"{G}.enemies.filter(e => !e.dead && !e.vis).length") == 0)
+    pg.keyboard.press('Digit3'); pg.wait_for_timeout(200); pg.keyboard.down('Space'); pg.wait_for_timeout(3000); pg.keyboard.up('Space')
+    check('flamer overheats when held', pg.evaluate(f"!!{G}.player.overheat"))
+
     # skills
-    for cls, field in (('light', 'abT'), ('medium', 'repT'), ('heavy', 'jugT')):
+    for cls, field in (('light', 'flareT'), ('medium', 'repT'), ('heavy', 'jugT')):
         pg.evaluate(f"{G}.deploy('{cls}')"); pg.wait_for_timeout(2700); pg.keyboard.press('KeyE'); pg.wait_for_timeout(200)
         check(f'{cls} skill activates', pg.evaluate(f'({G}.player.{field} || 0) > 0'))
 
