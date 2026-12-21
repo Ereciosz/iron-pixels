@@ -24,6 +24,20 @@ Room codes work on the Cloudflare free plan. **TURN is optional and may cost mon
 4. **Connect the game:** in `index.html`, set `const COOP_SERVER = 'https://iron-pixels-coop.<you>.workers.dev';` and push.
 5. **Lock it to your site:** in `wrangler.toml`, set `ALLOWED_ORIGINS = "https://ereciosz.github.io"` and run `npx wrangler deploy` again.
 
+## TURN from another provider (if Cloudflare TURN is not an option)
+Without TURN, players on different networks often cannot connect. Any TURN provider works. Check its current free limits and terms yourself. Two ways to give the Worker the login (run in the `worker` folder; secrets apply right after `secret put`):
+- **Credentials URL** (for example Metered's `https://YOURAPP.metered.live/api/v1/turn/credentials?apiKey=YOURKEY`):
+  ```bash
+  npx wrangler secret put TURN_CREDENTIALS_URL
+  ```
+- **Fixed login** (host, username, password from the provider's dashboard):
+  ```bash
+  npx wrangler secret put TURN_URLS          # e.g. turn:HOST:3478,turns:HOST:5349?transport=tcp
+  npx wrangler secret put TURN_USERNAME
+  npx wrangler secret put TURN_CREDENTIAL
+  ```
+Then open `<address>/turn`: it should list `turn:` URLs with a username.
+
 ## API
 | Route | Purpose |
 |---|---|

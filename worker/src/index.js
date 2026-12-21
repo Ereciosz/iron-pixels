@@ -12,7 +12,10 @@
 //   POST /room/CODE/answer {answer} -> { ok: true }
 //   GET  /room/CODE/answer   -> { answer }  (null until the guest answered)
 //
-// Secrets (wrangler secret put ...): TURN_KEY_ID, TURN_KEY_API_TOKEN
+// Secrets (wrangler secret put ...), pick ONE TURN source:
+//   TURN_CREDENTIALS_URL                       (any provider that serves iceServers over HTTP, e.g. Metered)
+//   TURN_URLS + TURN_USERNAME + TURN_CREDENTIAL (any provider with a fixed login)
+//   TURN_KEY_ID + TURN_KEY_API_TOKEN           (Cloudflare Realtime TURN, may cost money)
 // Optional var: ALLOWED_ORIGINS = "https://yourname.github.io"  (comma separated, default "*")
 
 const ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';   // no 0/O, 1/I/L
@@ -45,6 +48,17 @@ async function readBody(req) {
 }
 
 async function turnServers(env) {
+  // any provider, option A: a credentials URL that returns iceServers (for example Metered: https://APP.metered.live/api/v1/turn/credentials?apiKey=KEY)
+  if (env.TURN_CREDENTIALS_URL) {
+    try {
+      const r = await fetch(env.TURN_CREDENTIALS_URL);
+      if (r.ok) { const d = await r.json(), list = Array.isArray(d) ? d : Array.isArray(d.iceServers) ? d.iceServers : [d.iceServers].filter(Boolean); if (list.length) return [...STUN_ONLY, ...list]; }
+    } catch (e) {}
+  }
+  // any provider, option B: fixed login. TURN_URLS is comma separated, for example "turn:host:3478,turns:host:5349?transport=tcp"
+  if (env.TURN_URLS && env.TURN_USERNAME && env.TURN_CREDENTIAL) {
+    return [...STUN_ONLY, { urls: env.TURN_URLS.split(',').map(u => u.trim()).filter(Boolean), username: env.TURN_USERNAME, credential: env.TURN_CREDENTIAL }];
+  }
   if (!env.TURN_KEY_ID || !env.TURN_KEY_API_TOKEN) return STUN_ONLY;
   const r = await fetch(`https://rtc.live.cloudflare.com/v1/turn/keys/${env.TURN_KEY_ID}/credentials/generate-ice-servers`, {
     method: 'POST',
