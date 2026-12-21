@@ -1,6 +1,7 @@
 # Changelog
 
 ## v15.2
+- Co-op now uses the Cloudflare Worker for 4-letter room codes (STUN only, no TURN).
 - Fix: the mouse arrow was missing in the co-op lobby and in in-game menus (pause, upgrades, leave). It is drawn there now.
 
 ## v15.1: historical tank looks (bolder: pointed Soviet noses, round domes; boxy German hulls with camo bands)
