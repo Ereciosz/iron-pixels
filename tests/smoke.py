@@ -72,8 +72,12 @@ with sync_playwright() as pw:
     pg.evaluate(f"(() => {{ const G = {G}, p = G.player; const al = G.enemies.filter(e => !e.dead); al.forEach((e, i) => {{ e.x = p.x + 260 + i * 12; e.y = p.y + (i % 2 ? 140 : -140); e.ai.think = 99; }}); }})()")
     pg.keyboard.press('KeyE'); pg.wait_for_timeout(300)
     check('recon flare reveals enemies in range', pg.evaluate(f"{G}.enemies.filter(e => !e.dead && !e.vis).length") == 0)
-    pg.keyboard.press('Digit3'); pg.wait_for_timeout(200); pg.keyboard.down('Space'); pg.wait_for_timeout(3000); pg.keyboard.up('Space')
-    check('flamer overheats when held', pg.evaluate(f"!!{G}.player.overheat"))
+    pg.keyboard.press('Digit3'); pg.wait_for_timeout(200); pg.keyboard.down('Space'); hot = False
+    for _ in range(120):   # below 20 fps the game runs in slow motion (dt is capped), so wait for the event instead of a fixed time
+        pg.wait_for_timeout(100); hot = pg.evaluate(f"!!{G}.player.overheat")
+        if hot: break
+    pg.keyboard.up('Space')
+    check('flamer overheats when held', hot)
 
     # skills
     for cls, field in (('light', 'flareT'), ('medium', 'repT'), ('heavy', 'jugT')):
