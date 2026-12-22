@@ -16,7 +16,10 @@ The script has a table of contents at the top. Its 27 sections cover:
 
 Key facts:
 - **Two stacked canvases:** `#w` (world, `WPX` pixel scale) and `#c` (UI, `UIPX`). Both are sized in device pixels / DPR, and the GPU does the scaling. Do not go back to compositing into one big canvas: that stuttered on high-DPI phones.
-- **2.5D look:** solids become `props` (`buildProps()`, `extrude()`), with height from `solidTag` at build time. Tanks are stacked layers (`drawTank`, `tankZ`). `drawWorld` draws props, crates and tanks sorted by base y. The camera never rotates, so height is a plain upward offset. Physics stays 2D.
+- **2.5D look:** the camera never rotates, so height is a plain upward offset. Physics stays 2D. `drawWorld` draws props, crates and tanks sorted by base y. One sun (`SUN`, `SHX`/`SHY`) lights everything; use `sunShadow()`/`castHull()` for shadows.
+  - **`Field` + `renderField()`:** height-map models seen at any angle. Tanks (`hullModel`, `turretModel`, `barrelModel`, boss variants), rocks, trees, towers and cars. Tank sprites are cached per heading in `spriteLRU`; `gfxT` limits new sprites per frame.
+  - **`Block`:** integer height maps seen from the front, for walls, buildings, crates and supply boxes. `buildProps()` picks the painter from `solid.art`.
+  - `genTerrain()` writes colour plus a height map, then lights it. `ROADM` and `ICE` affect gameplay: do not change them for looks.
 - **`CLASSES`** holds the shared stats. **`PLAYER_TUNE` + `playerBase()`** add player-only tweaks (heavy-tank buff). Enemy-only vehicles: `CLASSES.spg` and `CLASSES.recon`.
 - **Per-class ammo** is in `CLASSES.<k>.ammo`, and `AM(t, i)` looks it up. Limited shells use `max`, counted in `t.ammoLeft`.
 - **Skills:** `SKILLS`, `skillOf()`, `activateSkill()`, `updateSkill()`.

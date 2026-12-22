@@ -92,6 +92,19 @@ with sync_playwright() as pw:
     check('frame time', d[len(d) // 2] < 25, f'median {d[len(d) // 2]:.1f} ms')
     pg.screenshot(path=str(OUT / 'desktop.png'))
 
+    # rendered tank models: every vehicle and boss draws at every heading, looks different per heading, and covers its hitbox
+    r = pg.evaluate("""() => { const G = window.__game, S = 120, cv = document.createElement('canvas'); cv.width = cv.height = S;
+      const g = cv.getContext('2d', { willReadFrequently: true }), bad = [], kinds = [['light',1],['medium',1],['heavy',1],['light',0],['medium',0],['heavy',0],['spg',0],['recon',0]].concat(Object.values(G.BOSSES));
+      for (const k of kinds) { const boss = !Array.isArray(k), name = boss ? k.key : k.join(''), seen = new Set();
+        for (let i = 0; i < 12; i++) for (const dead of [false, true]) {
+          const t = G.makeTank(boss ? 'heavy' : k[0], S / 2, S / 2, i / 12 * Math.PI * 2, !!k[1]); if (boss) t.c = Object.assign({ boss: true }, k); t.isPlayer = !boss && !!k[1]; t.dead = dead;
+          g.clearRect(0, 0, S, S); G.drawTank(g, t); const d = g.getImageData(0, 0, S, S).data; let n = 0, h = 7; for (let q = 3; q < d.length; q += 4) if (d[q] === 255) { n++; h = Math.imul(h, 31) + d[q - 3] * 7 + q | 0; }
+          if (n < t.c.L * t.c.W * 0.8) bad.push(name + '@' + i + ':' + n); seen.add(h); }
+        if (seen.size < 24) bad.push(name + ' repeats ' + seen.size); }
+      const x = G.gfx(); return { bad, props: x.props === x.solids, cache: x.sprites <= x.max }; }""")
+    check('tank models render at every heading', not r['bad'], '; '.join(r['bad'][:4]))
+    check('every solid has a sprite, sprite cache is capped', r['props'] and r['cache'])
+
     # phone layout
     ph = b.new_context(viewport={'width': 851, 'height': 393}, device_scale_factor=2.75, is_mobile=True, has_touch=True).new_page()
     ph.on('pageerror', lambda e: errs.append('phone: ' + str(e)))

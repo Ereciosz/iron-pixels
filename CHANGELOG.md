@@ -1,5 +1,15 @@
 # Changelog
 
+## v16.0: graphics overhaul
+- One sun lights everything: ground, tanks, buildings, rocks and trees share the same light and shadow direction.
+- Tanks are small 3D models, lit and turned into pixel sprites for 96 headings, so they stay sharp while turning. Road wheels, tread links, sloped armour, hatches, grilles, fuel drums and tools are real shapes. All four bosses are remodelled.
+- Enemies wear dark yellow with red-brown and green camouflage; you are olive green and allies are steel blue. Wrecks are charred and rusty.
+- Garage: larger, more detailed tank previews.
+- Ground: relief, grass tufts, wild flowers, dirt with ruts, snow drifts, cracked ice, asphalt repairs, manholes, paving, rail tracks, rubble.
+- Buildings: brick and plaster houses with storeys, shops, cornices and roof fittings; shell holes show the floor below; roofless ruins with rubble inside; snowed-in log cabins; machines, containers, chimneys and silos.
+- Trees, pines, rocks, scrap heaps, cars, crates and supply boxes are redrawn. Smoke puffs are round and muzzle flashes sit at the gun.
+- Looks only: collision, map layouts, ice, oil and roads are identical to v15.2.
+
 ## v15.2
 - Co-op now uses the Cloudflare Worker for 4-letter room codes (STUN only, no TURN).
 - Fix: the mouse arrow was missing in the co-op lobby and in in-game menus (pause, upgrades, leave). It is drawn there now.
