@@ -25,16 +25,16 @@ Key facts:
 - **Per-class ammo** is in `CLASSES.<k>.ammo`, and `AM(t, i)` looks it up. Limited shells use `max`, counted in `t.ammoLeft`.
 - **Skills:** `SKILLS`, `skillOf()`, `activateSkill()`, `updateSkill()`.
 - **Bosses:** `BOSSES` per map, `updateBoss()`, burst tuning in `BOSS_BURST`.
-- **Co-op:** the host simulates everything (`netSnapshot()`, 20 Hz); the guest drives locally and applies snapshots (`netApplySnap()`). Host-only code paths check `NET.role !== 'guest'`.
-  - Any new effect the guest should see must go through `netEv()`.
-  - Any new per-enemy state the guest should draw must be added to the snapshot.
+- **View range:** always ask `viewOf(t)` (class view range x map mist x sandstorm), never `t.c.view`. Spotting, fog of war, minimap circle and AI use it.
+- **Ground and water:** 4 px masks `ROADM`, `ICE`, `SOFT` (`softMul(t)` slows by weight, tuned in `curMap.soft`). Deep water is a distance field: `waterAt(x, y)` < 0 is water. It blocks tanks (`waterPush()`, `NAV`), not shells or sight. Maps define `river`, `ponds` and `fords`; roads become bridges by themselves. `ANAV` is the amphibious boss's grid, `DEEP` its diving spots.
+- **Co-op is frozen:** switched off with `COOP_MENU`. The owner dropped it: do not update its code (section 27, `netEv()`, `NET` checks) for new features until told to enable it again.
 - **`window.__game`** exposes internals for the tests. Keep the names the tests use.
 
 ## Testing
 ```bash
-tests/run_all.sh     # syntax + tests/smoke.py + tests/coop.py (starts tests/mock_signal.js)
+tests/run_all.sh     # syntax + tests/smoke.py + tests/maps.py; COOP=1 adds the frozen tests/coop.py
 ```
-CI runs the same checks on every push. Add a check to `tests/smoke.py` for any new feature that can be verified headless.
+CI runs the same checks on every push. Add a check to `tests/smoke.py` (or `tests/maps.py` for desert/swamp rules) for any new feature that can be verified headless.
 
 ## Publishing
 GitHub Pages serves the `main` branch root. Pushing to `main` deploys. Update `CHANGELOG.md` with each change.

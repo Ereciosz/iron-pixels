@@ -22,16 +22,15 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
   | Heavy | STUN: stuns the target for 3 s, 5 per life | Fortify (siege mode) |
 
 - **Real tank combat:** shells travel instead of hitting instantly. Armor angle, penetration, ricochets and overmatch all count. Hits can break tracks, the engine or the gun, start fires or blow up the ammo rack.
-- **4 maps, each with its own boss and music:** Green Valley, Frozen Pass, Ruined City and Destroyed Factory.
+- **6 maps, each with its own boss and music:** Green Valley, Frozen Pass, Ruined City, Destroyed Factory, Scorched Oasis and Black Mire.
 - **Enemy AI:** enemies take cover and peek out, angle their armor, flank and ram, and react to being shot.
   - Enemy types: light, medium and heavy tanks, artillery (SPG) and recon jeeps.
   - About 1 in 5 gun tanks is an elite variant.
 - **Modes:**
-  - **Story:** 4 stages in a row with upgrades along the way.
+  - **Story:** 6 stages in a row with upgrades along the way.
   - **Endless:** waves that keep getting harder, with a boss every 5th wave. Enemies always know roughly where you are, but they still need to see you to shoot. Upgrades work as in Story, and every 10 kills you can change your tank.
   - **Combat** and **Training:** free play.
-- **Maps:** 4 hand-made maps, plus random maps from a 6-character seed. The same seed gives the same map on every device, so you can share a seed with a friend.
-  - **Co-op:** 2 players over the internet (WebRTC).
+- **Maps:** 6 hand-made maps, plus random maps from a 6-character seed. The same seed gives the same map on every device, so you can share a seed with a friend.
 - **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
 - **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
 - **Phone controls:** drive stick, 3 aim modes, hold-to-move, pause menu and a UI size setting.
@@ -54,7 +53,9 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
 | Garage | Esc | menu → Garage |
 | Debug menu | ` or F9 | menu → Debug |
 
-## Co-op
+## Co-op (switched off for now)
+
+Co-op is hidden from the menu and its code is not updated. Set `COOP_MENU` to `true` in `index.html` to bring it back. How it worked:
 
 Garage → press **MODE** until it says **CO-OP** → pick a tank → **HOST GAME** or **JOIN GAME**.
 
@@ -71,7 +72,7 @@ manifest.json     app install info (name, icon, landscape, fullscreen)
 sw.js             offline cache for the installed app
 icons/            app icons
 worker/           Cloudflare Worker for co-op room codes + TURN credentials
-tests/            headless checks (syntax, single player, two-browser co-op)
+tests/            headless checks (syntax, single player, desert and swamp, two-browser co-op)
 docs/             screenshots
 CHANGELOG.md      version history
 CLAUDE.md         notes for AI-assisted development
@@ -85,7 +86,7 @@ No build step: edit `index.html` and open it in a browser.
 
 ```bash
 pip install playwright && python -m playwright install chromium
-tests/run_all.sh          # syntax check + smoke test + co-op test
+tests/run_all.sh          # syntax check + smoke test + desert/swamp test (COOP=1 adds the co-op test)
 ```
 
 GitHub Actions runs the same checks on every push (see `.github/workflows/test.yml`).

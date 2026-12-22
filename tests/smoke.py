@@ -40,7 +40,7 @@ with sync_playwright() as pw:
     check('player fires', pg.evaluate(f'{G}.stats.shots') > s0)
 
     # seeded random maps: same seed -> same map, everything reachable, nothing inside walls
-    for th in ('meadow', 'winter', 'city', 'factory'):
+    for th in ('meadow', 'winter', 'city', 'factory', 'desert', 'swamp'):
         r = pg.evaluate(f"""(() => {{ const G = {G}, k = '{th}~T3ST42'; G.buildWorld(k); const a = JSON.stringify(G.MAPS[k].walls) + JSON.stringify(G.MAPS[k].buildings);
           delete G.MAPS[k]; G.buildWorld(k); const same = a === JSON.stringify(G.MAPS[k].walls) + JSON.stringify(G.MAPS[k].buildings);
           G.deploy('medium'); const bad = G.enemies.filter(e => G.solids().some(o => G.sat(G.tankPoly(e), o.poly))).length;

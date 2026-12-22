@@ -1,5 +1,13 @@
 # Changelog
 
+## v18.0: desert and swamp
+- New map **Scorched Oasis**: dunes, a clay-brick village with a minaret, an oasis with date palms, shot-down planes. Soft sand slows tanks (heavy ones most), gravel and tracks are fast. Tanks driving off-road raise dust and are seen from 10 to 20% further away.
+- New map **Black Mire**: a river with two bridges and a muddy ford, ponds, stilt huts, palisades, reeds to hide in. Deep water stops tanks, but not shells or sight. Mud slows you down, mist cuts everybody's view range by 10%.
+- New bosses: **Sirocco** calls a sandstorm that halves view range; **Mire Leviathan** swims, dives and comes up somewhere else (watch the bubbles).
+- Both maps have their own music and work with random seeds. Story now has 6 stages.
+- View range of every tank +5%. The fog of war, the minimap circle, spotting and the AI all use the same number.
+- Co-op is switched off: gone from the menu, code kept but frozen.
+
 ## v17.0: real perspective
 - The camera is now a point above the middle of the screen. Buildings, walls, trees, rocks, chimneys, cars, crates, supply boxes and tanks lean away from it, and their left or right walls come into view as you drive past.
 - Every building has painted side walls (windows, brick, logs, corrugated steel), not only a front.
