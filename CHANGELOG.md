@@ -1,5 +1,12 @@
 # Changelog
 
+## v18.1: cleanup and speed
+- Maps load 13 to 37% faster (terrain noise is computed row by row).
+- New tank sprites cost 32 to 53% less to draw, the fog-of-war outline 36% less. So tanks turn more smoothly in big fights.
+- Every map and tank picture is identical to v18.0, pixel by pixel.
+- Fix: the CANISTER button on the phone was wider than its box.
+- Code: one table (`BUILD`) says what each theme builds; unused names and colours are gone.
+
 ## v18.0: desert and swamp
 - New map **Scorched Oasis**: dunes, a clay-brick village with a minaret, an oasis with date palms, shot-down planes. Soft sand slows tanks (heavy ones most), gravel and tracks are fast. Tanks driving off-road raise dust and are seen from 10 to 20% further away.
 - New map **Black Mire**: a river with two bridges and a muddy ford, ponds, stilt huts, palisades, reeds to hide in. Deep water stops tanks, but not shells or sight. Mud slows you down, mist cuts everybody's view range by 10%.

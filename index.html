@@ -61,18 +61,28 @@ const lerp = (a, b, t) => a + (b - a) * t;
 const rand = (a = 0, b = 1) => a + Math.random() * (b - a);
 const approach = (v, t, d) => v < t ? Math.min(t, v + d) : Math.max(t, v - d);
 function wrapA(a) { while (a > Math.PI) a -= TAU; while (a < -Math.PI) a += TAU; return a; }
-function mulberry32(s) { return function () { s |= 0; s = s + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function mulberry32(seed) { const S = new Int32Array([seed]); return () => { const s = S[0] = S[0] + 0x6D2B79F5 | 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function hash2(a, b) { const s = Math.sin(a * 127.1 + b * 311.7) * 43758.5453; return s - Math.floor(s); }
 function mk(w, h) { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); c.getContext('2d').imageSmoothingEnabled = false; return c; }
-function makeNoise(seed, cell) {
-  const r = mulberry32(seed), N = 256, g = new Float32Array(N * N);
-  for (let i = 0; i < N * N; i++) g[i] = r();
-  let ly = NaN, y0 = 0, y1 = 0, yf = 0;   // most callers walk along a row, so the y half is kept from the last call
-  return (x, y) => {
-    x /= cell; if (y !== ly) { ly = y; const v = y / cell, yi = Math.floor(v), t = v - yi; yf = t * t * (3 - 2 * t); y0 = (yi & 255) * N; y1 = ((yi + 1) & 255) * N; }
+function makeNoise(seed, cell) {   // smooth value noise; .row() fills a whole row at once, which is several times faster than single calls
+  const N = 256, g = new Float32Array(N * N), have = new Uint8Array(N);
+  const fill = n => { have[n] = 1; const r = mulberry32((seed + Math.imul(n * N, 0x6D2B79F5)) | 0); for (let i = n * N, e = i + N; i < e; i++) g[i] = r(); };   // rows are made on first use: mulberry32 only counts, so any row can start anywhere
+  const K = new Float64Array([NaN, 0]); let y0 = 0, y1 = 0;   // K: last y and its blend factor (most callers walk along a row). A typed array, because closure variables holding fractions allocate on every write
+  const setY = y => { K[0] = y; const v = y / cell, yi = Math.floor(v), t = v - yi, a = yi & 255, b = (yi + 1) & 255; K[1] = t * t * (3 - 2 * t); if (!have[a]) fill(a); if (!have[b]) fill(b); y0 = a * N; y1 = b * N; };
+  const at = (x, y) => {
+    if (y !== K[0]) setY(y); x /= cell;
     const xi = Math.floor(x), t = x - xi, xf = t * t * (3 - 2 * t), x0 = xi & 255, x1 = (xi + 1) & 255, a = g[y0 + x0], b = g[y1 + x0], p = a + (g[y0 + x1] - a) * xf, q = b + (g[y1 + x1] - b) * xf;
-    return p + (q - p) * yf;
+    return p + (q - p) * K[1];
   };
+  at.row = (out, X, y) => {   // out[i] = at(X + i, y)
+    if (y !== K[0]) setY(y); const r0 = y0, r1 = y1, f = K[1]; let last = NaN, a = 0, da = 0, b = 0, db = 0;
+    for (let i = 0; i < out.length; i++) {
+      const x = (X + i) / cell, xi = Math.floor(x), t = x - xi, xf = t * t * (3 - 2 * t);
+      if (xi !== last) { last = xi; const x0 = xi & 255, x1 = (xi + 1) & 255; a = g[r0 + x0]; da = g[r0 + x1] - a; b = g[r1 + x0]; db = g[r1 + x1] - b; }
+      const p = a + da * xf; out[i] = p + (b + db * xf - p) * f;
+    }
+  };
+  return at;
 }
 function pixCanvas(w, h, fn) {
   const c = mk(w, h), g = c.getContext('2d'), im = g.createImageData(w, h), d = im.data;
@@ -103,7 +113,7 @@ const TXT = new Map();
 function textCv(s, col, sc, out) {
   const key = s + '|' + col + '|' + sc + '|' + out;
   let cv = TXT.get(key); if (cv) return cv;
-  if (TXT.size > 1200) TXT.clear();
+  if (TXT.size > 1200) { let n = 300; for (const k of TXT.keys()) { TXT.delete(k); if (!--n) break; } }
   const w = Math.max(1, s.length * 4 * sc - sc) + 2 * sc, h = 7 * sc;
   cv = mk(w, h); const g = cv.getContext('2d');
   const put = (ox, oy, c) => {
@@ -245,10 +255,10 @@ const STATS = [
   ['ACCURACY',  c => c.disp.toFixed(3), c => 0.017 / c.disp]
 ];
 const PAL = {
-  player:{ side:'ru', name:'p', base:'#6d7d45', light:'#9ab95a', dark:'#33461d', shade:'#55712e', accent:'#e6d27a' },
-  enemy: { side:'de', name:'e', base:'#b0905a', light:'#c98366', dark:'#4e2a20', shade:'#7a4535', accent:'#f0c070', camo:['#865038', '#74724a'] },
-  ally:  { side:'ru', name:'a', base:'#5f8088', light:'#6fb4c4', dark:'#1b3a44', shade:'#2f6170', accent:'#c8f4ff' },
-  wreck: { side:'ru', name:'w', base:'#6d7d45', light:'#55504a', dark:'#1a1917', shade:'#2c2a27', accent:'#4a4540', wreck:true }
+  player:{ side:'ru', name:'p', base:'#6d7d45' },
+  enemy: { side:'de', name:'e', base:'#b0905a', camo:['#865038', '#74724a'] },
+  ally:  { side:'ru', name:'a', base:'#5f8088' },
+  wreck: { side:'ru', name:'w', base:'#6d7d45', wreck:true }
 };
 PAL.wreckE = Object.assign({}, PAL.enemy, { name:'x', wreck:true });   // enemy wreck keeps German silhouette
 const palOf = t => t.isPlayer && !t.dead ? PAL.player : t.dead ? (t.isPlayer || t.isAlly ? PAL.wreck : PAL.wreckE) : t.isAlly ? PAL.ally : t.c.boss ? BOSS_PAL[t.c.key] : PAL.enemy;
@@ -257,12 +267,12 @@ const palOf = t => t.isPlayer && !t.dead ? PAL.player : t.dead ? (t.isPlayer || 
 //  5. SPRITES
 // =====================================================================
 const BOSS_PAL = {
-  goliath:    { name:'bg', base:'#4e5a36', light:'#7a8a52', dark:'#1e2414', shade:'#3a4428', track:'#1e1d1a', tread:'#45433b', edge:'#0e0d0c', accent:'#e0c060' },
-  sirocco:    { name:'bs', base:'#b8935c', light:'#d8b880', dark:'#4c3a22', shade:'#8a6c42', accent:'#e8c080', camo:['#8d6440', '#d2b88a'] },
-  leviathan:  { name:'bl', base:'#46553f', light:'#72826a', dark:'#1a2118', shade:'#33402e', accent:'#9fdcc0', camo:['#2f3b30', '#5f6444'] },
-  icebreaker: { name:'bi', base:'#d6e2ec', light:'#ffffff', dark:'#2e3a48', shade:'#98aec2', track:'#26282c', tread:'#55585e', edge:'#101214', accent:'#7fd0ff' },
-  fortress:   { name:'bf', base:'#5c5e58', light:'#8c8e86', dark:'#1a1b18', shade:'#44463f', track:'#1e1d1a', tread:'#45433b', edge:'#0e0d0c', accent:'#e8c030' },
-  colossus:   { name:'bc', base:'#6e4a30', light:'#a07048', dark:'#1e140c', shade:'#4e3420', track:'#1e1a16', tread:'#4a3e32', edge:'#0e0b08', accent:'#ff8a30' }
+  goliath:    { name:'bg', base:'#4e5a36' },
+  sirocco:    { name:'bs', base:'#b8935c', camo:['#8d6440', '#d2b88a'] },
+  leviathan:  { name:'bl', base:'#46553f', camo:['#2f3b30', '#5f6444'] },
+  icebreaker: { name:'bi', base:'#d6e2ec' },
+  fortress:   { name:'bf', base:'#5c5e58' },
+  colossus:   { name:'bc', base:'#6e4a30' }
 };
 // ---- height-map models: every tank part is a small grid of heights and colours. renderField() looks at it from the game's
 // fixed camera at any angle, lit by one sun, and the result is cached as a sprite (the way classic RTS games pre-rendered units).
@@ -335,8 +345,11 @@ function renderField(F, ang, q = 1, ss = 2, phase = 0, lean = 0) {   // lean: si
   const sdx = lx / ll * S, sdy = ly / ll * S;
   for (let j = 0; j < oh * ss; j++) for (let i = 0; i < ow * ss; i++) {
     const sx = (i + 0.5) * st - R - lean * Z * ZK, sy = (j + 0.5) * st - R - zh + Z * ZK;   // ground-plane y of this ray at height Z
-    let mx = (c * sx + s * sy) * S + ox, my = (-s * sx + c * sy) * S + oy, z = Z;
-    for (let k = 0; k <= nz; k++, mx += dix, my += diy, z -= dz) {
+    const mx0 = (c * sx + s * sy) * S + ox, my0 = (-s * sx + c * sy) * S + oy; let k0 = 0, k1 = nz;   // only the steps over the model
+    if (dix > 1e-9) { k0 = Math.max(k0, -mx0 / dix); k1 = Math.min(k1, (W - mx0) / dix); } else if (dix < -1e-9) { k0 = Math.max(k0, (W - mx0) / dix); k1 = Math.min(k1, -mx0 / dix); } else if (mx0 < 0 || mx0 >= W) continue;
+    if (diy > 1e-9) { k0 = Math.max(k0, -my0 / diy); k1 = Math.min(k1, (H - my0) / diy); } else if (diy < -1e-9) { k0 = Math.max(k0, (H - my0) / diy); k1 = Math.min(k1, -my0 / diy); } else if (my0 < 0 || my0 >= H) continue;
+    k0 = Math.ceil(k0); let mx = mx0 + k0 * dix, my = my0 + k0 * diy, z = Z - k0 * dz;
+    for (let k = k0; k <= k1; k++, mx += dix, my += diy, z -= dz) {
       const ix = mx | 0, iy = my | 0; if (mx < 0 || my < 0 || ix >= W || iy >= H) continue;
       const id = iy * W + ix, h = hi[id]; if (h === 0 || z > h || z < lo[id] - 0.01) continue;
       let r, g, b, L; const i3 = id * 3, gx = nx[id], gy = ny[id];
@@ -391,14 +404,14 @@ function paintFn(pal, c) {   // body colour with camouflage and dust
   const D = mulC(B, 0.86); return (x, y) => camoN(x * 0.22 + 3 + c.L, y * 0.22 + 60) > 0.58 ? D : B;
 }
 function hullModel(c, pal, S) {
-  const f = new Field(c.L, c.W, S), P = paintFn(pal, c), B = rgbOf(pal.base), dk = mulC(B, 0.5), lt = mulC(B, 1.28), L2 = c.L / 2, W2 = c.W / 2, tw = c.trackW, de = pal.side === 'de', k = c.key;
+  const f = new Field(c.L, c.W, S), P = paintFn(pal, c), B = rgbOf(pal.base), dk = mulC(B, 0.5), lt = mulC(B, 1.28), L2 = c.L / 2, W2 = c.W / 2, de = pal.side === 'de', k = c.key;
   f.hub = mulC(B, 0.95); let deck = 7;
   const bolts = (x0, x1, y, st) => { for (let x = x0; x <= x1; x += st) f.tint(x, x + 1 / S, y, y + 1 / S, 1.35); };
   if (c.boss) deck = bossHullModel(f, c, pal, P, B);
   else if (k === 'recon') {   // open scout car
     deck = 5; f.hub = [120, 116, 100];
     for (const s of [-1, 1]) for (const x of [-4.8, 4.6]) f.add(x - 1.9, x + 1.9, s < 0 ? -W2 : W2 - 2, s < 0 ? -W2 + 2 : W2, xx => 1.9 + Math.sqrt(Math.max(0, 3.6 - (xx - x) ** 2)), RUBBER, { side: [44, 42, 40] });
-    f.add(-7.6, 7.6, -3.7, 3.7, (x, y) => x > 2.4 ? 4.6 - (x - 2.4) * 0.12 : x < -5.4 ? 4.4 : 4.2, P, { lo: 1.2 });
+    f.add(-7.6, 7.6, -3.7, 3.7, x => x > 2.4 ? 4.6 - (x - 2.4) * 0.12 : x < -5.4 ? 4.4 : 4.2, P, { lo: 1.2 });
     for (const s of [-1, 1]) for (const x of [-4.8, 4.6]) f.add(x - 2.3, x + 2.3, s < 0 ? -W2 + 0.4 : 3.4, s < 0 ? -3.4 : W2 - 0.4, xx => 4.1 - (xx - x) ** 2 * 0.16, P, { lo: 3 });
     f.paint(-5, 1.8, -2.8, 2.8, [58, 52, 42], 2);
     for (const y of [-1.6, 1.6]) for (const x of [-0.6, -3.6]) { f.add(x - 1.1, x + 0.9, y - 1, y + 1, 3.4, WOOD); f.disc(x, y, 0.85, 5.6, x > -1 ? [92, 96, 78] : [104, 100, 82]); }
@@ -414,7 +427,7 @@ function hullModel(c, pal, S) {
     deck = 7.4; runningGear(f, c, { T: 4.4, wheels: evenWheels(5, -7.8, 7.4, 1.85).concat([[11.2, 2.8, 1.2], [-11.2, 2.7, 1.35]]), paint: P });
     f.add(-12.6, 12.7, -6.9, 6.9, (x, y) => Math.min(7.4, 7.4 - (x - 5.4) * 0.58, 7.4 + (x + 9.6) * 1.1, 7.4 - (Math.abs(y) - 4.4) * 1.05), P);
     f.grille(-9.4, -5.6, -3.6, 3.6, 0.95); f.disc(-10.6, 0, 1.4, 7.1, mulC(B, 0.8)); f.disc(-10.6, 0, 0.8, 7.2, P);
-    f.add(7.2, 9.8, -2.9, -0.4, (x, y) => 7.7 - (x - 5.4) * 0.52, lt); f.tint(8.9, 9.2, -2.4, -0.9, 0.35); f.disc(8.3, 2.1, 1.1, 6.6, dk); f.disc(8.6, 2.1, 0.6, 7.1, GUNM);
+    f.add(7.2, 9.8, -2.9, -0.4, x => 7.7 - (x - 5.4) * 0.52, lt); f.tint(8.9, 9.2, -2.4, -0.9, 0.35); f.disc(8.3, 2.1, 1.1, 6.6, dk); f.disc(8.6, 2.1, 0.6, 7.1, GUNM);
     for (const s of [-1, 1]) { f.drum(-12, -7.7, s * 6.3, 1.3, 6.3, mulC(B, 1.22)); if (s > 0) f.drum(-7.3, -3, s * 6.3, 1.3, 6.3, mulC(B, 1.22)); }
     f.add(-5.6, -1, -7.6, -5.9, 6, WOOD); f.add(-0.6, 3.6, -7.5, -6.1, 5.8, mulC(B, 0.9)); f.add(0, 4.6, 6.2, 7.4, 5.7, TREAD); for (let x = 0; x < 4.6; x += 1.1) f.tint(x, x + 0.5, 6.2, 7.4, 0.5);
     f.disc(9.4, -5.2, 0.85, 6, LAMPC); f.paint(11.6, 12.1, -3, 3, dk);
@@ -455,7 +468,7 @@ function turretModel(c, pal, S) {
   const w = c.turret.w, h = c.turret.h, f = new Field(w + 3, h + 3, S), P = paintFn(pal, c), B = rgbOf(pal.base), dk = mulC(B, 0.5), lt = mulC(B, 1.26), de = pal.side === 'de', k = c.key, live = !pal.wreck, RED = [206, 52, 38];
   const cup = (x, y, r, z) => { f.disc(x, y, r, z, mulC(B, 0.9), { side: dk }); f.disc(x, y, r * 0.66, z + 0.3, lt); f.tint(x - 0.25, x + 0.25, y - r * 0.6, y + r * 0.6, 0.6); };
   const egg = (rx0, rx1, ry, H, p, sl) => f.add(-rx0, rx1, -ry, ry, (x, y) => { const d = Math.pow(Math.abs(x / (x < 0 ? rx0 : rx1)), p) + Math.pow(Math.abs(y / ry), p); return d >= 1 ? 0 : Math.min(H, 1.2 + (1 - Math.pow(d, 1 / p)) * sl); }, P);
-  if (c.boss) bossTurretModel(f, c, pal, P, B, cup, egg);
+  if (c.boss) bossTurretModel(f, c, P, B, cup);
   else if (k === 'recon') { f.disc(0, 0, 0.7, 2.4, GUNM); }
   else if (k === 'spg') {   // open-topped gun shield with the crew inside
     f.add(-5.6, 5.6, -5.4, 5.4, (x, y) => { const e = Math.max(Math.abs(y) - 4.6, x - 4.8); return e > 0 ? 5 : x < -4.8 ? 2.6 : 0; }, P);
@@ -490,7 +503,7 @@ function turretModel(c, pal, S) {
 function barrelModel(c, pal, S) {   // starts at the mantlet, ends exactly where shells leave the gun
   const L = c.barrel, bw = c.barrelW, k = c.key, de = pal.side === 'de', B = rgbOf(pal.base), G = mixC(B, GUNM, 0.35), bd = mulC(G, 0.72), f = new Field(L, (c.twin ? bw * 2 + 6 : bw + 5), S), x0 = -L / 2, x1 = L / 2;
   const cyl = (a, b, r, zc, col, yc = 0) => f.add(a, b, yc - r, yc + r, (x, y) => zc + Math.sqrt(Math.max(0, r * r - (y - yc) ** 2)), col, { lo: (x, y) => zc - Math.sqrt(Math.max(0, r * r - (y - yc) ** 2)) });
-  const zc = k === 'recon' ? 2 : c.boss ? Math.round(c.turret.h / 6) + 0.6 : k === 'heavy' ? 2.9 : k === 'medium' ? 2.5 : 2.1, r = k === 'recon' ? 0.4 : c.boss ? bw * 0.36 : bw === 2 ? 0.62 : bw === 3 ? 0.88 : 1.2, n = 0.75;
+  const zc = k === 'recon' ? 2 : c.boss ? Math.round(c.turret.h / 6) + 0.6 : k === 'heavy' ? 2.9 : k === 'medium' ? 2.5 : 2.1, r = k === 'recon' ? 0.4 : c.boss ? bw * 0.36 : bw === 2 ? 0.62 : bw === 3 ? 0.88 : 1.2;
   for (const yc of c.twin ? [-(Math.ceil(bw / 2) + 1), Math.ceil(bw / 2) + 1] : [0]) {
     cyl(x0, x1, r, zc, G, yc); cyl(x0, x0 + L * 0.3, r * 1.32, zc, G, yc);
     if (c.boss) { cyl(x1 - 4.5, x1, r * 1.55, zc, bd, yc); cyl(x1 - 3, x1 - 2.2, r * 1.05, zc, [24, 22, 20], yc); cyl(x0 + L * 0.5, x0 + L * 0.62, r * 1.35, zc, bd, yc); }
@@ -502,7 +515,7 @@ function barrelModel(c, pal, S) {   // starts at the mantlet, ends exactly where
   const m = f.finish(pal.wreck); m.mid = c.turret.w / 2 - 3 + L / 2; return m;
 }
 function bossHullModel(f, c, pal, P, B) {
-  const L2 = c.L / 2, W2 = c.W / 2, tw = c.trackW, k = c.key, dk = mulC(B, 0.5), lt = mulC(B, 1.18), T = 5.8, deck = k === 'icebreaker' ? 10 : k === 'colossus' ? 12 : 11;
+  const L2 = c.L / 2, W2 = c.W / 2, tw = c.trackW, k = c.key, lt = mulC(B, 1.18), T = 5.8, deck = k === 'icebreaker' ? 10 : k === 'colossus' ? 12 : 11;
   runningGear(f, c, { T, wheels: evenWheels(Math.round(c.L / 4.2), -L2 + 5.5, L2 - 5.5, 1.9, true).concat([[L2 - 2.2, 3.5, 1.9], [-L2 + 2.2, 3.4, 1.9]]), paint: P });
   const in_ = W2 - tw + 0.6;
   if (k === 'leviathan') {   // boat-shaped hull: pointed bow, freeboard over the tracks, snorkel
@@ -525,8 +538,8 @@ function bossHullModel(f, c, pal, P, B) {
   f.grille(-L2 + 3, -L2 + 8.5, -in_ + 1, -2.4, 1.1); f.grille(-L2 + 3, -L2 + 8.5, 2.4, in_ - 1, 1.1);
   return deck;
 }
-function bossTurretModel(f, c, pal, P, B, cup, egg) {
-  const w = c.turret.w, h = c.turret.h, a = w / 2, b = h / 2, k = c.key, lt = mulC(B, 1.16), dk = mulC(B, 0.5), H = Math.round(h * 0.36);
+function bossTurretModel(f, c, P, B, cup) {
+  const w = c.turret.w, h = c.turret.h, a = w / 2, b = h / 2, k = c.key, lt = mulC(B, 1.16), H = Math.round(h * 0.36);
   if (k === 'goliath') { f.add(-a, a - 1, -b + 0.6, b - 0.6, (x, y) => { const lim = b - 0.6 - Math.max(0, x - 2) * 0.3 - Math.max(0, -4 - x) * 0.35, e = lim - Math.abs(y); return e <= 0 ? 0 : Math.min(H, 2.4 + e * 2.6, 2.6 + (a - 1 - x) * 2.4); }, P); f.add(a - 3, a + 0.8, -6.4, 6.4, H - 1.4, mulC(B, 0.86)); cup(-3.4, -4.4, 2.5, H + 1.8); f.disc(-2.6, 4.2, 2.2, H + 0.4, lt); f.add(-a - 1.4, -a + 0.6, -5.4, 5.4, H - 2, mulC(B, 0.9)); f.paint(1, 6, -2.4, 2.4, crossAt(3.4, 0, 2.3)); }
   else if (k === 'sirocco') { f.add(-a, a - 0.6, -b + 0.4, b - 0.4, (x, y) => { const lim = b - 0.4 - Math.max(0, x - 1) * 0.55, e = lim - Math.abs(y); return e <= 0 ? 0 : Math.min(H, 2.2 + e * 2, 2.4 + (a - 0.6 - x) * 2.2, 2.6 + (x + a) * 3); }, P); f.add(a - 3.4, a + 0.8, -3, 3, H - 1.2, mulC(B, 0.86)); cup(-3.2, -3.6, 2.2, H + 1.9); f.disc(-2.4, 3.6, 1.8, H + 0.4, lt); f.add(-a - 1.5, -a + 0.8, -6, 6, H - 1.6, CANVAS_); for (let y = -6; y < 6; y += 3) f.tint(-a - 1.5, -a + 0.8, y, y + 0.5, 0.55); f.paint(0.4, 5, -2, 2, crossAt(2.6, 0, 1.9)); }
   else if (k === 'leviathan') { f.disc(0, 0, a - 0.3, d => Math.min(H, 2.4 + (1 - d) * 11), P); f.add(a - 3.6, a + 0.8, -4.4, 4.4, (x, y) => H - 1 - y * y * 0.09, mulC(B, 0.84)); cup(-3.4, -3.4, 2.2, H + 2); f.disc(-2.8, 3.8, 1.9, H + 0.4, lt); f.disc(-6, 1, 0.8, H + 5, [74, 82, 68]); f.disc(2.6, 3.4, 1, H + 0.9, [120, 150, 140]); const R = mulberry32(6); for (let i = 0; i < 9; i++) f.disc(lerp(-6, 4, R()), lerp(-6, 6, R()), 0.7 + R() * 0.8, H + 0.35, [86, 104, 54]); f.paint(0.6, 5, -2, 2, crossAt(2.8, 0, 1.8)); }
@@ -835,7 +848,7 @@ function addSolid(poly, kind, H, art, src) { solids.push(Object.assign({ poly, k
 // road distance with a coarse spatial grid, so pixels far from any road skip the segment loop
 function makeRoadDist(segs) {
   const C = 32, gw = Math.ceil(WW / C), gh = Math.ceil(WH / C), cells = Array.from({ length: gw * gh }, () => []);
-  segs.forEach((sg, i) => {
+  segs.forEach(sg => {
     const a = { x: sg[0], y: sg[1] }, b = { x: sg[2], y: sg[3] };
     const x0 = Math.max(0, Math.floor((Math.min(a.x, b.x) - 40) / C)), x1 = Math.min(gw - 1, Math.floor((Math.max(a.x, b.x) + 40) / C));
     const y0 = Math.max(0, Math.floor((Math.min(a.y, b.y) - 40) / C)), y1 = Math.min(gh - 1, Math.floor((Math.max(a.y, b.y) + 40) / C));
@@ -867,12 +880,13 @@ function genTerrain(m) {
   const ramp = (T, t) => { const k = Math.round((t + (R() - 0.5) * 0.13) * 10); return T[k < 0 ? 0 : k > 10 ? 10 : k]; };   // a few fixed tones, dithered
   const GRASS = tones([[60, 78, 38], [74, 96, 45], [90, 112, 52], [112, 130, 64]]), DRY = tones([[104, 104, 56], [126, 120, 68], [146, 136, 84]]), DIRT = tones([[88, 70, 50], [106, 86, 61], [124, 102, 74]]);
   const grass = (x, y, v, i) => {   // lush grass; dry straw mixes in pixel by pixel
-    const c = (nd(x + 700, y + 200) - 0.55) * 4.5 > 0.2 + n3(x, y) * 0.5 + R() * 0.7 ? ramp(DRY, (v - 0.3) * 1.8) : ramp(GRASS, (v - 0.28) * 1.9); put(i, c[0], c[1], c[2]);
+    const c = (nd(x + 700, y + 200) - 0.55) * 4.5 > 0.2 + B3[x] * 0.5 + R() * 0.7 ? ramp(DRY, (v - 0.3) * 1.8) : ramp(GRASS, (v - 0.28) * 1.9); put(i, c[0], c[1], c[2]);
   };
+  const [B1, B2, B3, B4, B5] = Array.from({ length: 5 }, () => new Float64Array(WW)), rows = y => { n1.row(B1, 0, y); n2.row(B2, 0, y); n3.row(B3, 0, y); n2.row(B4, 500, y); nd.row(B5, 0, y); return true; };   // noise for one row of pixels
   let relief = 0.1;
   if (m.style === 'meadow') {
-    for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) { const A1 = n1(x, y), A2 = n2(x, y), A3 = n3(x, y);
-      const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), rd = rd0 + (n2(x + 500, y) - 0.5) * 8, p = y * WW + x, i = p * 4, bare = nd(x, y) - 0.77;
+    for (let y = 0; y < WH && rows(y); y++) for (let x = 0; x < WW; x++) { const A1 = B1[x], A2 = B2[x], A3 = B3[x];
+      const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), rd = rd0 + (B4[x] - 0.5) * 8, p = y * WW + x, i = p * 4, bare = B5[x] - 0.77;
       if (rd < 12) road(x, y);
       let h = A1 * 22 + A2 * 6 + A3 * 2.2;
       const fr = (n3(x * 1.6 + 60, y * 1.6) - 0.5);
@@ -887,10 +901,10 @@ function genTerrain(m) {
   } else if (m.style === 'winter') {
     const SN = tones([[178, 190, 210], [196, 206, 222], [212, 220, 232], [226, 231, 239]]), lakes = m.lakes || [];
     relief = 0.075;
-    for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) { const A1 = n1(x, y), A2 = n2(x, y), A3 = n3(x, y);
-      const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), rd = rd0 + (n2(x + 500, y) - 0.5) * 8, p = y * WW + x, i = p * 4;
+    for (let y = 0; y < WH && rows(y); y++) for (let x = 0; x < WW; x++) { const A1 = B1[x], A2 = B2[x], A3 = B3[x];
+      const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), rd = rd0 + (B4[x] - 0.5) * 8, p = y * WW + x, i = p * 4;
       let lakeV = 0; for (const [lx, ly, rx, ry] of lakes) { const e = ((x - lx) / rx) ** 2 + ((y - ly) / ry) ** 2; lakeV = Math.max(lakeV, 1 - e + (A2 - 0.5) * 0.25); }
-      const iceV = Math.max(lakeV, (nd(x, y) - 0.79) * 6);
+      const iceV = Math.max(lakeV, (B5[x] - 0.79) * 6);
       let h = A1 * 26 + n2(x * 0.6, y * 1.5 + x * 0.25) * 8 + n3(x * 0.5, y * 1.2) * 1.6;   // wind-blown drifts
       if (rd < 11) {
         road(x, y); const ru = 1 - Math.min(1, Math.abs(rd0 - 5) / 1.9), mud = clamp(ru * 0.9 + (n3(x + 30, y) - 0.62) * 1.2, 0, 0.8);
@@ -906,7 +920,7 @@ function genTerrain(m) {
   } else if (m.style === 'factory') {
     const PIT = tones([[30, 27, 25], [48, 43, 39], [84, 74, 63]]), ASH = tones([[58, 54, 50], [72, 67, 61], [88, 81, 73], [106, 97, 86]]), floors = m.floors || [], craters = m.craters || [];
     relief = 0.11;
-    for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) { const A1 = n1(x, y), A2 = n2(x, y), A3 = n3(x, y);
+    for (let y = 0; y < WH && rows(y); y++) for (let x = 0; x < WW; x++) { const A1 = B1[x], A2 = B2[x], A3 = B3[x];
       const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, p = y * WW + x, i = p * 4, f3 = A3;
       let h = A1 * 14 + A2 * 6 + f3 * 2.6, cr = null, cd = 0;
       for (const c of craters) { if (Math.abs(x - c[0]) > c[2] + 12 || Math.abs(y - c[1]) > c[2] + 12) continue; const q = Math.hypot(x - c[0], y - c[1]) + (A3 - 0.5) * 6; if (q < c[2] && Math.abs(x - c[0]) <= c[2] + 4 && Math.abs(y - c[1]) <= c[2] + 4) { cr = c; cd = q / c[2]; break; } h += Math.max(0, c[2] + 9 - q) * 0.45; }
@@ -919,7 +933,7 @@ function genTerrain(m) {
         road(x, y); const qx = (x - fl[0]) % 24, qy = (y - fl[1]) % 24, slab = hash2((x - fl[0]) / 24 | 0, (y - fl[1]) / 24 | 0);
         let c = 104 + slab * 12 + (v - 0.5) * 34 + (R() - 0.5) * 5; h = 12 + slab * 0.6 + f3 * 0.4;
         if (qx === 0 || qy === 0) { c -= 30; h -= 1; }
-        const st = clamp((nd(x, y) - 0.52) * 3, 0, 1); c -= st * 30 * (0.7 + f3 * 0.6);
+        const st = clamp((B5[x] - 0.52) * 3, 0, 1); c -= st * 30 * (0.7 + f3 * 0.6);
         put(i, c, c - 3, c - 8); hm[p] = h; continue;
       }
       const rd0 = rdist(x, y);
@@ -934,17 +948,17 @@ function genTerrain(m) {
         ICE[(y >> 2) * IW + (x >> 2)] = 1; const sh = clamp((n1(x * 1.2 + y * 0.8, y * 2.4) - 0.5) * 3, 0, 1) * clamp((oil - 0.75) * 30, 0, 1);
         put(i, 24 + sh * 26, 24 + sh * 29, 28 + sh * 36); hm[p] = 8; continue;
       }
-      const c = ramp(ASH, (v - 0.28) * 1.9), so = clamp((nd(x, y) - 0.6) * 3, 0, 0.45) + clamp((oil - 0.68) * 7, 0, 0.4); put(i, c[0] * (1 - so), c[1] * (1 - so), c[2] * (1 - so)); hm[p] = h;
+      const c = ramp(ASH, (v - 0.28) * 1.9), so = clamp((B5[x] - 0.6) * 3, 0, 0.45) + clamp((oil - 0.68) * 7, 0, 0.4); put(i, c[0] * (1 - so), c[1] * (1 - so), c[2] * (1 - so)); hm[p] = h;
     }
   } else if (m.style === 'desert') {
     // two kinds of ground: rippled dunes (soft, slow) and flat cracked gravel (hard)
     const SAND = tones([[172, 140, 94], [192, 160, 110], [208, 180, 129], [222, 199, 151]]), HARD = tones([[132, 107, 77], [150, 123, 89], [168, 142, 106]]), TRK = tones([[134, 106, 74], [152, 123, 88], [170, 141, 104]]), PALMG = tones([[80, 90, 46], [102, 110, 55], [130, 130, 72]]), floors = m.floors || [];
     relief = 0.085;
-    for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) { const A1 = n1(x, y), A2 = n2(x, y), A3 = n3(x, y);
-      const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), rd = rd0 + (n2(x + 500, y) - 0.5) * 8, p = y * WW + x, i = p * 4, wd = WSD ? waterAt(x, y) + (A3 - 0.5) * 2.5 : 99;
+    for (let y = 0; y < WH && rows(y); y++) for (let x = 0; x < WW; x++) { const A1 = B1[x], A2 = B2[x], A3 = B3[x];
+      const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), rd = rd0 + (B4[x] - 0.5) * 8, p = y * WW + x, i = p * 4, wd = WSD ? waterAt(x, y) + (A3 - 0.5) * 2.5 : 99;
       let fl = 0; for (const f of floors) if (x >= f[0] && x < f[0] + f[2] && y >= f[1] && y < f[1] + f[3]) { const e = Math.min(x - f[0], f[0] + f[2] - x, y - f[1], f[1] + f[3] - y); fl = e + (A2 - 0.5) * 34; break; }
       if (wd < 0) { const deep = clamp(-wd / 18, 0, 1), sh = clamp((n1(x * 0.7, y * 3) - 0.55) * 4, 0, 1) * 26; put(i, lerp(112, 48, deep) + sh, lerp(124, 84, deep) + sh, lerp(98, 88, deep) + sh); hm[p] = 4; continue; }
-      const ds = nd(x, y) * 0.72 + A1 * 0.28 + (A2 - 0.5) * 0.06 - clamp((50 - wd) / 50, 0, 1) * 0.3 - clamp((fl + 12) / 30, 0, 1) * (fl ? 0.2 : 0), amp = clamp((ds - 0.5) * 12, 0, 1) * clamp((rd - 11) / 16, 0, 1);
+      const ds = B5[x] * 0.72 + A1 * 0.28 + (A2 - 0.5) * 0.06 - clamp((50 - wd) / 50, 0, 1) * 0.3 - clamp((fl + 12) / 30, 0, 1) * (fl ? 0.2 : 0), amp = clamp((ds - 0.5) * 12, 0, 1) * clamp((rd - 11) / 16, 0, 1);
       if (rd < 12.5) {
         road(x, y); const ru = 1 - Math.min(1, Math.abs(rd0 - 5) / 1.8), c = ramp(TRK, (v - 0.3) * 1.7), k = 1 - Math.max(0, ru) * 0.13; put(i, c[0] * k, c[1] * k, c[2] * k);
         hm[p] = A1 * 20 + 4 - 2 * clamp((12.5 - rd) / 3, 0, 1) - Math.max(0, ru) * 2 + A3 * 1.4; continue;
@@ -960,9 +974,9 @@ function genTerrain(m) {
     }
   } else if (m.style === 'swamp') {
     const MOSS = tones([[50, 62, 35], [63, 77, 41], [78, 92, 47], [98, 107, 57]]), MUD_ = tones([[56, 45, 32], [72, 59, 42], [92, 76, 55]]), LOGS = tones([[84, 66, 45], [106, 85, 58], [130, 107, 75]]);
-    const along = (x, y) => { let b = 1e9, a = 0, L = 0; for (const q of segs) { const dx = q[2] - q[0], dy = q[3] - q[1], l = Math.hypot(dx, dy), t = clamp(((x - q[0]) * dx + (y - q[1]) * dy) / (l * l), 0, 1), e = Math.hypot(q[0] + dx * t - x, q[1] + dy * t - y); if (e < b) { b = e; a = L + ((x - q[0]) * dx + (y - q[1]) * dy) / l; } L += l; } return a; };
+    const along = (x, y) => { let b = 1e9, a = 0, L = 0; for (const q of segs) { const dx = q[2] - q[0], dy = q[3] - q[1], l = Math.hypot(dx, dy); if (x < Math.min(q[0], q[2]) - 40 || x > Math.max(q[0], q[2]) + 40 || y < Math.min(q[1], q[3]) - 40 || y > Math.max(q[1], q[3]) + 40) { L += l; continue; } const t = clamp(((x - q[0]) * dx + (y - q[1]) * dy) / (l * l), 0, 1), e = Math.hypot(q[0] + dx * t - x, q[1] + dy * t - y); if (e < b) { b = e; a = L + ((x - q[0]) * dx + (y - q[1]) * dy) / l; } L += l; } return a; };
     relief = 0.1;
-    for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) { const A1 = n1(x, y), A2 = n2(x, y), A3 = n3(x, y);
+    for (let y = 0; y < WH && rows(y); y++) for (let x = 0; x < WW; x++) { const A1 = B1[x], A2 = B2[x], A3 = B3[x];
       const v = A1 * 0.55 + A2 * 0.3 + A3 * 0.15, rd0 = rdist(x, y), p = y * WW + x, i = p * 4, w0 = waterAt(x, y), wd = w0 + (A3 - 0.5) * 2.5;
       const raw = rd0 < BRIDGE + 9 && w0 < 60 ? rawWater(m, x, y) : 99, deck = raw < 12 && rd0 < BRIDGE;
       if (deck || rd0 < 9.5 + A3 * 2) {   // plank bridge, or a road of logs laid side by side
@@ -976,7 +990,7 @@ function genTerrain(m) {
         else if (n2(x * 0.8 + 50, y + 90) * 0.6 + nd(x + 33, y) * 0.5 - deep * 0.06 > 0.665 && R() < 0.82) { const q = 0.85 + A3 * 0.3; r = 98 * q; gg = 114 * q; b = 54 * q; }
         put(i, r, gg, b); hm[p] = 4; continue;
       }
-      const mv = nd(x, y) * 0.7 + n1(x + 400, y) * 0.3 + clamp((24 - wd) / 24, 0, 1) * 0.14, ford = w0 < 90 && m.fords && m.fords.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + 14) && rawWater(m, x, y) < 8;
+      const mv = B5[x] * 0.7 + n1(x + 400, y) * 0.3 + clamp((24 - wd) / 24, 0, 1) * 0.14, ford = w0 < 90 && m.fords && m.fords.some(q => Math.hypot(q[0] - x, q[1] - y) < q[2] + 14) && rawWater(m, x, y) < 8;
       let h = A1 * 16 + A2 * 6 + A3 * 2.6;
       if (ford || mv + (A3 - 0.5) * 0.07 > 0.57) {
         if (ford || mv > 0.575) SOFT[(y >> 2) * IW + (x >> 2)] = 1;
@@ -990,13 +1004,13 @@ function genTerrain(m) {
     const dxs = new Int16Array(WW), dys = new Int16Array(WH), colOf = new Int8Array(WW).fill(-1), rowOf = new Int8Array(WH).fill(-1);
     for (let x = 0; x < WW; x++) { let b = 9999; for (const sx of SX) if (Math.abs(x - sx) < Math.abs(b)) b = x - sx; dxs[x] = b; BX.forEach(([a, z], ci) => { if (x >= a && x <= z) colOf[x] = ci; }); }
     for (let y = 0; y < WH; y++) { let b = 9999; for (const sy of SY) if (Math.abs(y - sy) < Math.abs(b)) b = y - sy; dys[y] = b; BY.forEach(([a, z], ri) => { if (y >= a && y <= z) rowOf[y] = ri; }); }
-    for (let y = 0; y < WH; y++) for (let x = 0; x < WW; x++) { const A1 = n1(x, y), A2 = n2(x, y), A3 = n3(x, y);
+    for (let y = 0; y < WH && rows(y); y++) for (let x = 0; x < WW; x++) { const A1 = B1[x], A2 = B2[x], A3 = B3[x];
       const p = y * WW + x, i = p * 4, ax = Math.abs(dxs[x]), ay = Math.abs(dys[y]), f3 = A3, v = A2 * 0.6 + f3 * 0.4, jit = (R() - 0.5) * 6;
       if (ax <= 22 || ay <= 22) {   // asphalt: repaired patches, cracks, worn paint, tyre-darkened lanes
         road(x, y); let c = 66 + v * 16 + jit, h = 10 + f3 * 1.1;
         const px = Math.floor((x + (y >> 6) * 17) / 52), py = y >> 6, pt = hash2(px * 3 + 1, py * 5); if (pt < 0.16) { const qx = (x + py * 17) - px * 52, qy = y - py * 64; if (qx > 6 && qx < 14 + pt * 200 && qy > 8 && qy < 50) { c -= 13; if (qx === 7 || qy === 9) c -= 10; h -= 0.5; } }
         const lane = ax <= 22 && ay > 22 ? ax : ay <= 22 && ax > 22 ? ay : -1; if (lane >= 0) c -= 7 * Math.max(0, 1 - Math.abs(lane - 11) / 5);
-        if (nd(x, y) > 0.8) c -= 8;
+        if (B5[x] > 0.8) c -= 8;
         let r = c, gg = c, b = c + 3; const worn = f3 > 0.24 && hash2(x, y) > 0.07, a2 = ax <= 22 ? ay : ax, off = ax <= 22 ? dxs[x] : dys[y], run = ax <= 22 ? y : x;
         if (lane >= 0 && worn) {
           if ((off === 0 || off === -1) && ((run >> 3) & 1) === 0 && a2 > 40) { r = 178; gg = 158; b = 92; }
@@ -1097,10 +1111,10 @@ class Block {
   }
   slab(joined, o = {}) {   // joined(x, y): a neighbouring wall continues here, so no edge is drawn
     const { w, h, z, c, f, faces } = this, n = w * h; let Z = 0, lo = 1e9; for (const v of z) { if (v > Z) Z = v; if (v < lo) lo = v; }
-    const at = (x, y, own) => x < 0 || y < 0 || x >= w || y >= h ? (joined && joined(x, y) ? own : 0) : z[y * w + x], T = new Float32Array(n);
+    const at = (x, y, own) => x < 0 || y < 0 || x >= w || y >= h ? (joined && joined(x, y) ? own : 0) : z[y * w + x], T = new Float32Array(n), SX = Int16Array.from({ length: Z + 1 }, (_, d) => Math.round(-d * SHX)), SY = Int16Array.from({ length: Z + 1 }, (_, d) => Math.round(-d * SHY));   // steps towards the sun
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {   // light on every top surface
       const v = z[y * w + x], N = at(x, y - 1, v), S = at(x, y + 1, v), E = at(x + 1, y, v), O = at(x - 1, y, v); let k = 1;
-      for (let d = 1; d <= Z - v; d++) { const X = Math.round(x - d * SHX), Y = Math.round(y - d * SHY); if (X < 0 || Y < 0) break; if (z[Y * w + X] >= v + d) { k = 0.6; break; } }
+      for (let d = 1; d <= Z - v; d++) { const X = x + SX[d], Y = y + SY[d]; if (X < 0 || Y < 0) break; if (z[Y * w + X] >= v + d) { k = 0.6; break; } }
       if (k === 1) { if (O < v - 1 || N < v - 1) k = 1.16; else if (E < v - 1 || S < v - 1) k = 0.88; }   // one-step slopes stay smooth
       if (N > v + 1 || O > v + 1) k *= 0.86; else if (E > v + 1) k *= 0.92;
       T[y * w + x] = k;
@@ -1202,7 +1216,7 @@ function stoneWall(X, Y, w, h, H, st) {   // dry-stone wall with cap stones; mos
 }
 function brickHall(X, Y, w, h, H) {   // burnt-out factory wall: brick with concrete pilasters and a broken top
   const b = new Block(w, h), long = w >= h, sootAt = (x, y) => 1 - clamp((structN(x * 0.4, y * 0.4) - 0.5) * 2.2, 0, 0.5);
-  const face = (x, k, top) => hall(X + x, Y, k, long); face.side = (y, k) => hall(Y + y, X, k, !long);
+  const face = (x, k) => hall(X + x, Y, k, long); face.side = (y, k) => hall(Y + y, X, k, !long);
   const hall = (a, sd, k, show) => { const q = a % 40; if (show && q < 5) return q === 4 ? [98, 95, 90] : [136, 132, 125]; if (show && q > 15 && q < 31 && k > 3 && k < H - 2) return q === 16 || q === 23 || q === 30 || k === 4 ? [92, 88, 82] : hash2(a >> 2, k >> 2) < 0.4 ? [104, 116, 120] : [34, 32, 32]; return vary(masonry(a, k + 1, 6, 3, BRICK, BMORT, sd), sootAt(a, sd + k * 3)); };
   b.set(0, 0, w, h, (x, y) => { const a = long ? X + x : Y + y; return a % 40 < 5 ? H + 1 : H - (hash2(a >> 2, 5) < 0.2 ? 1 + (hash2(a >> 2, 9) * 4 | 0) : 0); },
     (x, y) => { const a = long ? X + x : Y + y; return a % 40 < 5 ? vary([134, 130, 124], 0.94 + hash2(X + x, Y + y) * 0.1) : vary(masonry(X + x, Y + y, 6, 3, BRICK, BMORT, 1), sootAt(X + x, Y + y)); },
@@ -1290,7 +1304,7 @@ function containerBlock(X, Y, w, h, H, seed) {   // shipping container: corrugat
   return b;
 }
 function machineBlock(X, Y, w, h, H, seed) {   // heavy press: plinth, housings, pipes, hazard edge
-  const b = new Block(w, h), M = [112, 122, 118], R = mulberry32(X * 3 + Y), D = [82, 88, 88];
+  const b = new Block(w, h), M = [112, 122, 118], D = [82, 88, 88];
   b.set(0, 0, w, h, H - 2, (x, y) => (x < 2 || y < 2 || x >= w - 2 || y >= h - 2) ? D : (x + y) % 4 === 0 && (x - y) % 4 === 0 ? [118, 122, 120] : vary([96, 101, 99], 0.92 + structN(X + x, Y + y) * 0.14), (x, k) => k < H - 3 && k > 1 ? (((x + k) >> 2) & 1 ? [190, 152, 52] : [42, 40, 38]) : D);
   const face = (x, k) => { const q = x % 14; return q === 0 ? [70, 76, 76] : q > 3 && q < 10 && k > H && k % 2 === 0 ? [54, 58, 58] : k === H + 1 && q === 12 ? [186, 58, 44] : vary(M, 0.95); };
   const w1 = Math.round(w * (0.42 + seed * 0.15)), h1 = Math.round(h * 0.6); b.set(4, 5, w1, h1, H + 6, (x, y) => (x - 4) % 14 === 0 || (y - 5) % 12 === 0 ? [90, 98, 96] : structN(X + x, Y + y) > 0.7 ? [128, 92, 66] : M, face);
@@ -1357,7 +1371,7 @@ function stiltHut(X, Y, w, h, seed) {   // fishing hut on posts: plank deck, pla
   const post = (x, k) => x % 13 < 3 ? vary([104, 82, 56], x % 13 === 0 ? 1.15 : 0.9) : k > 3 ? [112, 90, 62] : [26, 25, 21];
   b.set(0, 0, w, h, DK, (x, y) => vary([134, 110, 78], (y % 5 === 4 ? 0.55 : 1) * (0.82 + hash2((X + x) / 19 | 0, y / 5 | 0) * 0.3)), post);
   const thatch = (x, y) => { const a = horiz ? x : y, c = horiz ? y - by : x - bx, d = Math.min(c, (horiz ? bh : bw) - 1 - c), n = structN(X + x, Y + y); return d > half - 2 ? vary([108, 90, 58], 0.8 + hash2(a >> 1, 3) * 0.3) : n > 0.7 ? vary([92, 104, 58], 0.8 + hash2(x, y) * 0.3) : vary([150, 128, 82], (0.72 + hash2(a, 1) * 0.24 + hash2(x, y) * 0.12) * (d % 6 === 0 ? 0.8 : 1) * (c > half ? 0.88 : 1.03)); };
-  const mk_ = (o, len, gable, door) => (x, k, top, y) => { const a = x - o; if (k >= H - 2 - (hash2(x, 9) * 2.6 | 0) && !gable) return vary([138, 116, 74], 0.7 + hash2(x, k) * 0.3); if (gable && k > top - 3) return vary([138, 116, 74], 0.8); const d = a - door; if (door > 0 && d >= 0 && d < 8 && k < 13) return d === 0 || d === 7 || k === 12 ? [96, 76, 52] : [40, 33, 27]; const q = a - Math.round(len * 0.7); return q >= 0 && q < 6 && k > 7 && k < 12 ? (q === 0 || q === 5 || k === 11 ? [96, 76, 52] : [44, 48, 44]) : plank(X + x, k); };
+  const mk_ = (o, len, gable, door) => (x, k, top) => { const a = x - o; if (k >= H - 2 - (hash2(x, 9) * 2.6 | 0) && !gable) return vary([138, 116, 74], 0.7 + hash2(x, k) * 0.3); if (gable && k > top - 3) return vary([138, 116, 74], 0.8); const d = a - door; if (door > 0 && d >= 0 && d < 8 && k < 13) return d === 0 || d === 7 || k === 12 ? [96, 76, 52] : [40, 33, 27]; const q = a - Math.round(len * 0.7); return q >= 0 && q < 6 && k > 7 && k < 12 ? (q === 0 || q === 5 || k === 11 ? [96, 76, 52] : [44, 48, 44]) : plank(X + x, k); };
   const face = mk_(bx, bw, !horiz, Math.round(bw * 0.3)); face.side = mk_(by, bh, horiz, 0);
   b.set(bx, by, bw, bh, (x, y) => { const c = horiz ? y - by : x - bx, d = Math.min(c, (horiz ? bh : bw) - 1 - c); return H + Math.round(d / half * rise) + (hash2(x + X, y) < 0.12 ? 1 : 0); }, thatch, face);
   if (seed > 0.4) b.set(w - 13, h - 8, 5, 5, DK + 5, (x, y) => Math.hypot(x - w + 11, y - h + 6) < 1.4 ? [52, 60, 54] : [128, 100, 66], (x, k) => k === DK + 1 || k === DK + 4 ? [70, 68, 62] : [116, 90, 60]);   // water barrel
@@ -1372,7 +1386,7 @@ function planeSlab(part) {   // shot-down fighter: 0 the fuselage, 1 the wing (o
   }
   const f = new Field(68, 20, 2), rr = x => x > 22 ? 4.7 : x < -4 ? lerp(4.9, 1.5, (-4 - x) / 29) : 4.9;
   f.add(-33, 31, -5, 5, (x, y) => { const r = rr(x); return Math.abs(y) >= r ? 0 : 3.6 + r * 0.5 + Math.sqrt(r * r - y * y); }, (x, y) => x > 22 ? [96, 90, 78] : camo(x, y), { side: sky, lo: 1 });
-  f.add(3, 13, -2.3, 2.3, (x, y) => 11.6 - Math.max(0, x - 9) * 0.7 - y * y * 0.3, (x, y) => Math.abs(x - 5) < 0.3 || Math.abs(x - 8.5) < 0.3 ? [84, 82, 70] : [74, 94, 102], { side: [66, 84, 92] });
+  f.add(3, 13, -2.3, 2.3, (x, y) => 11.6 - Math.max(0, x - 9) * 0.7 - y * y * 0.3, x => Math.abs(x - 5) < 0.3 || Math.abs(x - 8.5) < 0.3 ? [84, 82, 70] : [74, 94, 102], { side: [66, 84, 92] });
   f.add(-31, -25, -9, 9, 5.8, camo, { lo: 4.6, side: sky }); f.add(-33, -26, -0.7, 0.7, x => 15 - Math.max(0, -29 - x) * 0.6 - Math.max(0, x + 29) * 1.6, [150, 76, 56]); f.disc(31, 0, 2.4, 8.4, [70, 66, 60]); f.add(31.4, 32.4, -8.5, -1, 6.4, [58, 54, 48], { lo: 5 }); f.add(30.6, 32.4, 1, 5.5, 5, [58, 54, 48], { lo: 3 });
   for (let x = 14; x < 21; x += 1.6) for (const s of [-1, 1]) f.disc(x, s * 3.7, 0.6, 9, [44, 38, 34]); f.paint(-14, -7, -4, 4, (x, y) => camoN(x * 0.5 + 3, y * 0.5) > 0.42 ? [46, 40, 36] : null, 1.5);
   return fieldSlab(f.finish());
@@ -1415,7 +1429,7 @@ function towerSlab(r, kind, seed, H) {
 }
 function treeSlab(r, seed, style) {   // canopy as a height field: clumps of leaves, layered pine boughs or burnt scrub
   seed %= 7; const key = 'tree' + style + r + '_' + seed; if (artCache[key]) return artCache[key];
-  const R = mulberry32(seed + 300), n = makeNoise(seed * 7 + 5, 3), n2 = makeNoise(seed * 5 + 2, 7), f = new Field(r * 2 + 4, r * 2 + 4, 1), sp = [];
+  const R = mulberry32(seed + 300), n = makeNoise(seed * 7 + 5, 3), f = new Field(r * 2 + 4, r * 2 + 4, 1), sp = [];
   if (style === 'winter') {
     const trees = r > 16 ? [[-r * 0.36, -r * 0.24, r * 0.62], [r * 0.38, -r * 0.1, r * 0.58], [-r * 0.02, r * 0.34, r * 0.64]] : [[0, 0, r * 0.96]];
     for (const [cx, cy, rr] of trees) { const T = 5, H = rr * 1.75, ph = R() * 9, tw = R();
@@ -1433,7 +1447,7 @@ function treeSlab(r, seed, style) {   // canopy as a height field: clumps of lea
   }
   if (style === 'swamp' && r < 18) {   // reeds and cattails
     f.add(-r, r, -r, r, (x, y) => { const d = Math.hypot(x, y) / r + (n(x + 50, y + 50) - 0.5) * 0.5, q = hash2(x * 1.7 + 80, y * 2.3 + 80); return d > 0.92 ? 0 : q < 0.42 ? 1.5 + q * 3 : (8 + q * 10) * (1.1 - d * 0.5); }, (x, y) => { const q = hash2(x * 1.7 + 80, y * 2.3 + 80); return q < 0.42 ? [64, 72, 38] : q > 0.9 ? [104, 68, 42] : vary([120, 128, 66], 0.76 + hash2(x + 9, y + 70) * 0.42); }, { side: [104, 112, 56] });
-    f.sf = (x, y, z) => 0.8 + hash2(x * 2 + 70, y * 2 + 70) * 0.4; return (artCache[key] = fieldSlab(f.finish()));
+    f.sf = (x, y) => 0.8 + hash2(x * 2 + 70, y * 2 + 70) * 0.4; return (artCache[key] = fieldSlab(f.finish()));
   }
   const swamp = style === 'swamp', burnt = style === 'factory' || style === 'desert', city = style === 'city', H = r * (burnt ? 0.5 : swamp ? 0.95 : 0.72), base = burnt ? 1 : 3, C = style === 'desert' ? [[130, 124, 76], [112, 108, 64], [148, 137, 88]] : swamp ? [[62, 80, 44], [78, 96, 50], [52, 68, 40]] : burnt ? [[84, 74, 54], [104, 90, 62], [72, 64, 50]] : city ? [[84, 112, 56], [98, 126, 62], [74, 100, 52]] : [[74, 100, 44], [88, 114, 50], [98, 118, 54]], N = burnt ? 9 : 11;
   sp.push([0, 0, r * 0.7, H]); for (let i = 0; i < N; i++) { const a = i / N * TAU + R() * 0.6, d = r * (0.42 + R() * 0.24); sp.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.26 + R() * 0.16), H * (0.4 + R() * 0.36)]); } for (let i = 0; i < 6; i++) { const a = R() * TAU, d = r * R() * 0.4; sp.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.24 + R() * 0.12), H * (0.95 + R() * 0.24)]); }
@@ -1619,6 +1633,17 @@ function reachCell(c) {
 // ---- 2.5D: every solid becomes a "prop": a stack of layers drawn in perspective by drawSlab(), sorted with the tanks by base line.
 let props = [];
 function addProp(spr, x, y, base) { props.push({ x, y, w: spr.w, h: spr.h, base, spr }); }   // x, y: north-west corner on the ground
+// what each theme builds: heights of the map edge, walls and houses, and the painters. inner = false for the map edge
+const BUILD = {
+  meadow: { edgeH: 11, wallH: 10, houseH: () => 16, house: ruinBlock, wall: (x, y, w, h, H) => stoneWall(x, y, w, h, H, 'meadow') },
+  winter: { edgeH: 11, wallH: 10, houseH: () => 16, house: cabinBlock, wall: (x, y, w, h, H) => stoneWall(x, y, w, h, H, 'winter') },
+  city: { edgeH: 11, wallH: 8, houseH: b => 18 + Math.round(citySeed(b[4], b[0], b[1]) * 16), house: (x, y, w, h, H, sd) => cityBlock(x, y, w, h, H, citySeed(sd, x, y)), wall: (x, y, w, h, H, inner) => inner ? barrierBlock(x, y, w, h, H) : stoneWall(x, y, w, h, H, 'city') },
+  factory: { edgeH: 16, wallH: 16, houseH: b => b[4] === 'container' ? 13 : 11, house: (x, y, w, h, H, sd) => sd === 'container' ? containerBlock(x, y, w, h, H, hash2(x, y)) : machineBlock(x, y, w, h, H, hash2(y, x)), wall: brickHall },
+  desert: { edgeH: 11, wallH: 10, houseH: b => 16 + Math.round(hash2(b[0], b[1]) * 8), house: (x, y, w, h, H) => mudHouse(x, y, w, h, H, hash2(x, y)), wall: mudWall },
+  swamp: { edgeH: 11, wallH: 10, houseH: () => 24, house: (x, y, w, h) => stiltHut(x, y, w, h, hash2(x, y)), wall: (x, y, w, h, H, inner) => inner && Math.min(w, h) < 12 ? fallenLog(x, y, w, h) : palisade(x, y, w, h, H) }
+};
+const citySeed = (v, x, y) => typeof v === 'number' ? v : hash2(x, y);
+const TOWER_H = { chimney: 46, silo: 32, minaret: 54, scrap: 7 };
 function buildProps(m) {
   props = []; const st = m.style;
   const walls = solids.filter(s => s.art && s.art[0] === 'wall').map(s => s.art);
@@ -1627,8 +1652,7 @@ function buildProps(m) {
     if (kind === 'rock') { const S = rockSlab(w, h, st, s.H); addProp(S, x - S.w / 2, y - S.h / 2, y + w * 0.88); continue; }
     if (kind === 'tower') { const S = towerSlab(w, sd, h, s.H); addProp(S, x - S.w / 2, y - S.h / 2, y + w * 0.9); continue; }
     if (kind === 'plane') { const S = planeSlab(sd); addProp(S, x + w / 2 - S.w / 2, y + h / 2 - S.h / 2, s.src); continue; }
-    const b = kind === 'statue' ? statueBlock(x, y, w, h, s.H) : kind === 'building' ? (st === 'city' ? cityBlock(x, y, w, h, s.H, typeof sd === 'number' ? sd : hash2(x, y)) : st === 'desert' ? mudHouse(x, y, w, h, s.H, hash2(x, y)) : st === 'swamp' ? stiltHut(x, y, w, h, hash2(x, y)) : st === 'winter' ? cabinBlock(x, y, w, h, s.H) : st === 'factory' ? (sd === 'container' ? containerBlock(x, y, w, h, s.H, hash2(x, y)) : machineBlock(x, y, w, h, s.H, hash2(y, x))) : ruinBlock(x, y, w, h, s.H))
-      : st === 'desert' ? mudWall(x, y, w, h, s.H) : st === 'swamp' ? (Math.min(w, h) < 12 && m.walls.includes(s.src) ? fallenLog(x, y, w, h) : palisade(x, y, w, h, s.H)) : st === 'factory' ? brickHall(x, y, w, h, s.H) : st === 'city' && m.walls.includes(s.src) ? barrierBlock(x, y, w, h, s.H) : stoneWall(x, y, w, h, s.H, st);
+    const B = BUILD[st], b = kind === 'statue' ? statueBlock(x, y, w, h, s.H) : kind === 'building' ? B.house(x, y, w, h, s.H, sd) : B.wall(x, y, w, h, s.H, m.walls.includes(s.src));
     const near = walls.filter(q => q !== s.art && q[1] <= x + w && q[1] + q[3] >= x && q[2] <= y + h && q[2] + q[4] >= y);
     const S = b.slab(kind === 'wall' && near.length ? (i, j) => near.some(q => x + i >= q[1] && x + i < q[1] + q[3] && y + j >= q[2] && y + j < q[2] + q[4]) : null, b);
     addProp(S, x, y, y + h);
@@ -1649,15 +1673,15 @@ function buildWorld(key) {
   solids = []; crates.length = 0; bushes.length = 0; flyers.length = 0;
   scorches.length = 0; parts.length = 0; shells.length = 0; texts.length = 0; tmT.fill(-1e9);
   terrain = genTerrain(m);
-  const bt = 8, st = m.style, fact = st === 'factory', ngon = (cx, cy, r, n) => Array.from({ length: n }, (_, i) => ({ x: cx + Math.cos(i / n * TAU) * r, y: cy + Math.sin(i / n * TAU) * r }));
+  const bt = 8, st = m.style, B = BUILD[st], fact = st === 'factory', ngon = (cx, cy, r, n) => Array.from({ length: n }, (_, i) => ({ x: cx + Math.cos(i / n * TAU) * r, y: cy + Math.sin(i / n * TAU) * r }));
   const box = (b, H, kind) => addSolid(rectPoly(b[0], b[1], b[2], b[3]), 'wall', H, [kind, b[0], b[1], b[2], b[3], b[4]], b);
-  for (const b of [[0, 0, WW, bt], [0, WH - bt, WW, bt], [0, 0, bt, WH], [WW - bt, 0, bt, WH]]) box(b, fact ? 16 : 11, 'wall');
-  for (const b of m.walls) box(b, fact ? 16 : st === 'city' ? 8 : 10, 'wall');
+  for (const b of [[0, 0, WW, bt], [0, WH - bt, WW, bt], [0, 0, bt, WH], [WW - bt, 0, bt, WH]]) box(b, B.edgeH, 'wall');
+  for (const b of m.walls) box(b, B.wallH, 'wall');
   if (m.statue) box(m.statue, 14, 'statue');
-  for (const b of m.buildings) box(b, st === 'city' ? 18 + Math.round((typeof b[4] === 'number' ? b[4] : hash2(b[0], b[1])) * 16) : st === 'winter' ? 16 : st === 'desert' ? 16 + Math.round(hash2(b[0], b[1]) * 8) : st === 'swamp' ? 24 : fact ? (b[4] === 'container' ? 13 : 11) : 16, 'building');
+  for (const b of m.buildings) box(b, B.houseH(b), 'building');
   for (const [x, y] of m.planes || []) for (const [px, py, pw, ph, H] of [[x, y, 64, 11, 10], [x + 24, y - 33, 14, 74, 4]]) addSolid(rectPoly(px, py, pw, ph), 'wall', H, ['plane', px, py, pw, ph, H < 9 ? 1 : 0], y + (H < 9 ? 10 : 11));
   m.rocks.forEach(([x, y, r, kind], i) => {
-    if (fact || kind) { const k = kind || 'scrap'; addSolid(ngon(x, y, r * 0.9, k === 'scrap' ? 8 : 12), k, k === 'chimney' ? 46 : k === 'minaret' ? 54 : k === 'silo' ? 32 : 7, ['tower', x, y, r, i + 1, k]); }
+    if (fact || kind) { const k = kind || 'scrap'; addSolid(ngon(x, y, r * 0.9, k === 'scrap' ? 8 : 12), k, TOWER_H[k], ['tower', x, y, r, i + 1, k]); }
     else addSolid(ngon(x, y, r * 0.88, 8), 'rock', clamp(Math.round(r * 0.6), 6, 15), ['rock', x, y, r, i + 1]);
   });
   buildProps(m);
@@ -3042,8 +3066,8 @@ function rayCircleEntry(ox, oy, dx, dy, cx, cy, r) {
 function computeVis(ox, oy, range) {
   const angs = [];
   for (let i = 0; i < 160; i++) angs.push(i / 160 * TAU - Math.PI);
-  for (const s of solids) {
-    if (Math.hypot(s.cx - ox, s.cy - oy) - s.r > range) continue;
+  const near = solids.filter(s => Math.hypot(s.cx - ox, s.cy - oy) - s.r <= range);
+  for (const s of near) {
     for (const v of s.poly) { if (Math.hypot(v.x - ox, v.y - oy) > range + 2) continue; const a = Math.atan2(v.y - oy, v.x - ox); angs.push(a - 0.003, a + 0.003); }
   }
   const bl = [];
@@ -3055,7 +3079,7 @@ function computeVis(ox, oy, range) {
   const pts = [];
   for (const a of angs) {
     const dx = Math.cos(a), dy = Math.sin(a); let t = range;
-    for (const s of solids) { if (!rayCircle(ox, oy, dx, dy, t, s.cx, s.cy, s.r)) continue; const h = rayPoly(ox, oy, dx, dy, t, s.poly); if (h) t = h.t; }
+    for (const s of near) { if (!rayCircle(ox, oy, dx, dy, t, s.cx, s.cy, s.r)) continue; const h = rayPoly(ox, oy, dx, dy, t, s.poly); if (h) t = h.t; }
     for (const b of bl) { const te = rayCircleEntry(ox, oy, dx, dy, b.x, b.y, b.r * 0.75); if (te !== null && te + 6 < t) t = te + 6; }
     pts.push(ox + dx * t, oy + dy * t);
   }
@@ -3809,7 +3833,7 @@ function updateEnemy(e, dt) {
   if (mode !== 'combat' || state === 'garage') { e.aimT = 0; e.speed = 0; e.angVel = 0; if (e.svx || e.svy) driveTank(e, 0, 0, dt); return; }
   e.reload = Math.max(0, e.reload - dt * (e.stunT > 0 ? 0.5 : 1));
   if (c.artillery) { updateSPG(e, dt); return; }
-  const alive = state === 'play' && player && !player.dead, tgt = e.tgt && !e.tgt.dead ? e.tgt : null;
+  const tgt = e.tgt && !e.tgt.dead ? e.tgt : null;
   if (tgt) ai.lastSeen = { x: tgt.x, y: tgt.y, t: time };
   if (tgt) ai.react += dt; else ai.react = Math.max(0, ai.react - dt * 0.5);
   ai.think -= dt;
@@ -4469,7 +4493,7 @@ function drawHUD() {
       uiButtons.push({ x, y, w, h: 12, act: useSkill });
     }
   } else {
-    const fb = fireBtn(), bw = 30, by = fb.y - fb.r - 22, right = aimMode === 'stick' ? VW - 82 : VW - 6;
+    const fb = fireBtn(), bw = Math.max(30, ...[0, 1, 2].map(i => textW(AM(p, i).name) + 9)), by = fb.y - fb.r - 22, right = aimMode === 'stick' ? VW - 82 : VW - 6;
     for (let i = 0; i < 3; i++) {
       const x = right - (3 - i) * (bw + 3) + 3, sel = p.ammo === i;
       g.fillStyle = sel ? '#4a5a2c' : 'rgba(12,15,9,0.84)'; g.fillRect(x, by, bw, 16);
@@ -5456,8 +5480,8 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__game = { waterAt, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get story() { return story; }, get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, toggleMode, nextStage, addScore, get playMode() { return playMode; }, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
-  get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, BOSSES, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, get solidLayer() { return solidLayer; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, NAV, get visPoly() { return visPoly; }, showEnemy };
+window.__game = { waterAt, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
+  get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, showEnemy };
 }
 // installable app + offline play when hosted over https (GitHub Pages); ignored everywhere else
 if ('serviceWorker' in navigator && location.protocol === 'https:' && !/claude|anthropic/.test(location.hostname)) {
