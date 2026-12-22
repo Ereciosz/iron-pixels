@@ -264,6 +264,11 @@ const BOSS_PAL = {
 };
 // ---- height-map models: every tank part is a small grid of heights and colours. renderField() looks at it from the game's
 // fixed camera at any angle, lit by one sun, and the result is cached as a sprite (the way classic RTS games pre-rendered units).
+// PERSPECTIVE: the camera hangs above the middle of the screen and looks slightly north. A point z px above the ground at (x, y)
+// is drawn at (liftX, liftY): things lean away from the screen centre, so walls and roofs shift as the view moves. Looks only.
+let VCX = 0, VCY = 0, VK = 0;
+const liftX = (x, z) => x + (x - VCX) * VK * z, liftY = (y, z) => y + (y - VCY) * VK * z - z;
+function setView(x, y) { VCX = x; VCY = y; VK = Math.min(1.5 / WVW, 1.1 / WVH); }   // at most 0.75 px sideways and 0.55 px up or down per px of height
 const SUN = [-0.62, -0.38, 0.69];            // from the west-north-west; cast shadows fall to the east-south-east
 const ZK = 0.82;                             // screen pixels per pixel of height (the camera looks down at an angle)
 const SHX = 0.8, SHY = 0.34;                 // ground shadow offset per pixel of height
@@ -320,14 +325,14 @@ class Field {   // w x h pixels, centred on 0,0; S cells per pixel
 }
 const TREAD = [70, 66, 58], TRDK = [26, 24, 22], RUBBER = [34, 33, 32];
 let rfAcc = new Float32Array(0), rfCnt = new Uint8Array(0);
-function renderField(F, ang, q = 1, ss = 2, phase = 0) {
-  const { W, H, S, hi, lo, wz, ct, cs, nx, ny, ka, wheels: wh } = F, R = Math.ceil(Math.hypot(F.w, F.h) / 2) + 1, Z = F.top, zh = Math.ceil(Z * ZK), ow = 2 * R * q, oh = (2 * R + zh) * q;
+function renderField(F, ang, q = 1, ss = 2, phase = 0, lean = 0) {   // lean: sideways screen shift per pixel of height (see PERSPECTIVE)
+  const { W, H, S, hi, lo, wz, ct, cs, nx, ny, ka, wheels: wh } = F, Z = F.top, R = Math.ceil(Math.hypot(F.w, F.h) / 2 + Math.abs(lean) * Z * ZK) + 1, zh = Math.ceil(Z * ZK), ow = 2 * R * q, oh = (2 * R + zh) * q;
   const n = ow * oh; if (rfCnt.length < n) { rfAcc = new Float32Array(n * 3); rfCnt = new Uint8Array(n); } else { rfAcc.fill(0, 0, n * 3); rfCnt.fill(0, 0, n); }
   const c = Math.cos(ang), s = Math.sin(ang), st = 1 / (q * ss), lx = c * SUN[0] + s * SUN[1], ly = -s * SUN[0] + c * SUN[1], lz = SUN[2], ll = Math.hypot(lx, ly), slope = lz / ll;
-  const dz = Math.max(0.5 / q, 0.34), nz = Math.ceil(Z / dz), ox = W / 2, oy = H / 2, dix = -s * dz * ZK * S, diy = -c * dz * ZK * S;
+  const dz = Math.max(0.5 / q, 0.34), nz = Math.ceil(Z / dz), ox = W / 2, oy = H / 2, dix = (c * lean - s) * dz * ZK * S, diy = (-s * lean - c) * dz * ZK * S;
   const sdx = lx / ll * S, sdy = ly / ll * S;
   for (let j = 0; j < oh * ss; j++) for (let i = 0; i < ow * ss; i++) {
-    const sx = (i + 0.5) * st - R, sy = (j + 0.5) * st - R - zh + Z * ZK;   // ground-plane y of this ray at height Z
+    const sx = (i + 0.5) * st - R - lean * Z * ZK, sy = (j + 0.5) * st - R - zh + Z * ZK;   // ground-plane y of this ray at height Z
     let mx = (c * sx + s * sy) * S + ox, my = (-s * sx + c * sy) * S + oy, z = Z;
     for (let k = 0; k <= nz; k++, mx += dix, my += diy, z -= dz) {
       const ix = mx | 0, iy = my | 0; if (mx < 0 || my < 0 || ix >= W || iy >= H) continue;
@@ -519,24 +524,23 @@ function bossTurretModel(f, c, pal, P, B, cup, egg) {
   else if (k === 'fortress') { f.add(-a, a - 1, -b + 0.4, b - 0.4, (x, y) => Math.min(H + 0.6, 2.6 + (b - 0.4 - Math.abs(y)) * 3, 2.8 + (a - 1 - x) * 2), P); f.add(a - 4, a + 1, -4, 4, (x, y) => H - 0.4 - y * y * 0.08, mulC(B, 0.86)); cup(-3.6, -3.8, 2.1, H + 2.2); f.add(-6, -1, 1.4, 5.6, H + 1, lt); for (let x = -a + 1; x < a - 5; x += 2.6) for (const s of [-1, 1]) f.disc(x, s * (b - 1.6), 0.9, H - 0.6, [122, 112, 86]); }
   else { f.disc(0, 0, a, d => Math.min(H, 2.5 + (1 - d) * 12), P); const R = mulberry32(8); for (let i = 0; i < 14; i++) { const x = lerp(-7, 5, R()), y = lerp(-7, 5, R()); f.add(x, x + 2 + R() * 4, y, y + 2 + R() * 3, H + 0.2 + R() * 0.9, mulC([[122, 82, 54], [98, 94, 86], [138, 106, 58], [110, 60, 40]][(R() * 4) | 0], 0.8 + R() * 0.4)); } f.add(a - 4, a + 1, -6.6, 6.6, H - 1.6, [84, 70, 56]); cup(-4, -4, 2.4, H + 2); for (let i = 0; i < 9; i++) { const q = PI2 + i / 8 * Math.PI; f.disc(Math.cos(q) * (a - 0.4), Math.sin(q) * (a - 0.4), 0.9, H - 1, [190, 184, 172]); } }
 }
-const tankModels = {}, spriteLRU = new Map(), SPR_MAX = 900, A_STEPS = 96;
+const tankModels = {}, spriteLRU = new Map(), SPR_MAX = 1200, A_STEPS = 96;
 let gfxT = 0;   // milliseconds spent on new sprites this frame (reset in render)
 function tankModel(c, pal, q) {
   const S = q > 1 ? 4 : 2, key = c.key + pal.name + c.L + 'x' + c.W + 's' + S; let m = tankModels[key];
   if (!m) { const h = hullModel(c, pal, S); m = tankModels[key] = { key, hull: h.f, z0: h.z0, tur: turretModel(c, pal, S), bar: c.noGun ? null : barrelModel(c, pal, S) }; }
   return m;
 }
-function modelSprite(m, part, ang, q, phase, t) {   // cached; when a frame has no time left the last sprite of this tank part is reused
-  const a = ((Math.round(ang / TAU * A_STEPS) % A_STEPS) + A_STEPS) % A_STEPS, key = m.key + part + q + '_' + a + '_' + phase; let s = spriteLRU.get(key);
+function modelSprite(m, part, ang, q, phase, t, ln = 0) {   // cached; when a frame has no time left the last sprite of this tank part is reused
+  const a = ((Math.round(ang / TAU * A_STEPS) % A_STEPS) + A_STEPS) % A_STEPS, key = m.key + part + q + '_' + a + '_' + phase + '_' + ln; let s = spriteLRU.get(key);
   if (s) { spriteLRU.delete(key); spriteLRU.set(key, s); }
   else {
     const last = t && t['_' + part]; if (gfxT > 4 && last && last.m === m && last.q === q) return last.s;
-    const t0 = performance.now(); s = renderField(m[part], a / A_STEPS * TAU, q, q > 1 ? 1 : 2, phase); spriteLRU.set(key, s); gfxT += performance.now() - t0;
+    const t0 = performance.now(); s = renderField(m[part], a / A_STEPS * TAU, q, q > 1 ? 1 : 2, phase, ln / 4); spriteLRU.set(key, s); gfxT += performance.now() - t0;
     if (spriteLRU.size > SPR_MAX) spriteLRU.delete(spriteLRU.keys().next().value);
   }
   if (t) t['_' + part] = { m, q, s }; return s;
 }
-const tankTop = t => { const m = tankModel(t.c, palOf(t), 1); return Math.ceil((m.z0 + m.tur.top) * ZK); };
 function castHull(g, pts, H) {   // fills the area covered by a convex footprint and by the same footprint moved away from the sun
   const P = []; for (const [X, Y] of pts) P.push([X, Y], [X + H * SHX, Y + H * SHY]);
   P.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const half = q => { const r = []; for (const p of q) { while (r.length > 1 && (r[r.length - 1][0] - r[r.length - 2][0]) * (p[1] - r[r.length - 2][1]) - (r[r.length - 1][1] - r[r.length - 2][1]) * (p[0] - r[r.length - 2][0]) <= 0) r.pop(); r.push(p); } r.pop(); return r; };
@@ -547,21 +551,22 @@ function sunShadow(g, x, y, ang, x0, x1, y0, y1, H) {   // the same for a rotate
 }
 function drawTank(g, t) {
   const c = t.c, q = t.q || 1, x = Math.round(t.x), y = Math.round(t.y), pal = palOf(t), m = tankModel(c, pal, q), A = t.angle, ga = A + t.turret, z0 = Math.round(m.z0 * ZK * q);
+  const lean = t.q ? 0 : clamp((t.x - VCX) * VK, -0.75, 0.75), ln = Math.round(lean * 4), lx = Math.round(lean * z0);   // away from the screen centre
   const px = x + Math.round(Math.cos(A) * c.turret.off * q), py = y + Math.round(Math.sin(A) * c.turret.off * q);
   g.fillStyle = 'rgba(8,10,18,0.34)'; sunShadow(g, x, y, A, -c.L / 2 * q, c.L / 2 * q, -c.W / 2 * q, c.W / 2 * q, m.z0 * q);
   if (!t.turretGone) sunShadow(g, px + z0 * SHX, py + z0 * SHY, ga, -c.turret.w / 2 * q, c.turret.w / 2 * q, -c.turret.h / 2 * q, c.turret.h / 2 * q, m.tur.top * q * 0.8);
   if (!t.turretGone && m.bar) { const bz = (m.z0 + 2.5) * q; sunShadow(g, px + bz * SHX, py + bz * SHY, ga, c.turret.w / 2 * q, (c.turret.w / 2 - 3 + c.barrel) * q, -c.barrelW / 2 * q, c.barrelW / 2 * q, 0.5); }
   const put = (s, X, Y) => g.drawImage(s, X - s.ax, Y - s.ay);
-  put(modelSprite(m, 'hull', A, q, m.hull.wheels ? (((Math.floor(t.phaseL) % 3) + 3) % 3) * 0.5 : 0, t), x, y);
+  put(modelSprite(m, 'hull', A, q, m.hull.wheels ? (((Math.floor(t.phaseL) % 3) + 3) % 3) * 0.5 : 0, t, ln), x, y);
   if (t.mod.track > 0) {   // thrown track lies beside the tank
     const s = t.trackSide === 0 ? -1 : 1; g.save(); g.translate(x, y); g.rotate(A); for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#1c1a18' : '#5a564c'; g.fillRect(Math.round(-c.L / 2 - 5 + i * 1.6), Math.round(s * (c.W / 2 + 1 + Math.sin(i * 0.7) * 1.5)), 2, 3); }
     if (Math.floor(time * 4) % 2) { g.fillStyle = '#ffd84a'; g.fillRect(-1, Math.round(s * (c.W / 2 + 1)), 2, 2); } g.restore();
   }
-  if (c.boss && !t.dead) { g.save(); g.translate(x, y - z0 - 1); g.rotate(A); g.fillStyle = `rgba(255,70,30,${0.5 + 0.35 * Math.sin(time * 6)})`; g.fillRect(-Math.floor(c.L / 2) + 2, -Math.floor(c.W / 4), 4, Math.floor(c.W / 2)); g.restore(); }
-  if (t.turretGone) { g.save(); g.translate(px, py - z0); g.rotate(A); g.fillStyle = '#5a3a24'; g.fillRect(-4, -4, 8, 8); g.fillStyle = '#0a0908'; g.fillRect(-3, -3, 6, 6); if (t.burn > 0) { g.fillStyle = Math.floor(time * 11) % 2 ? '#ff8a30' : '#c04818'; g.fillRect(-2, -1, 3, 2); } g.restore(); return; }
-  g.fillStyle = 'rgba(6,8,12,0.3)'; sunShadow(g, px, py - z0, ga, -c.turret.w / 2 * q, c.turret.w / 2 * q - q, -c.turret.h / 2 * q + q, c.turret.h / 2 * q - q, 2 * q);
-  const tur = () => put(modelSprite(m, 'tur', ga, q, 0, t), px, py - z0);
-  const bar = () => { if (!m.bar) return; const d = (m.bar.mid - Math.round(t.recoil || 0)) * q; put(modelSprite(m, 'bar', ga, q, 0, t), px + Math.round(Math.cos(ga) * d), py - z0 + Math.round(Math.sin(ga) * d)); };
+  if (c.boss && !t.dead) { g.save(); g.translate(x + lx, y - z0 - 1); g.rotate(A); g.fillStyle = `rgba(255,70,30,${0.5 + 0.35 * Math.sin(time * 6)})`; g.fillRect(-Math.floor(c.L / 2) + 2, -Math.floor(c.W / 4), 4, Math.floor(c.W / 2)); g.restore(); }
+  if (t.turretGone) { g.save(); g.translate(px + lx, py - z0); g.rotate(A); g.fillStyle = '#5a3a24'; g.fillRect(-4, -4, 8, 8); g.fillStyle = '#0a0908'; g.fillRect(-3, -3, 6, 6); if (t.burn > 0) { g.fillStyle = Math.floor(time * 11) % 2 ? '#ff8a30' : '#c04818'; g.fillRect(-2, -1, 3, 2); } g.restore(); return; }
+  g.fillStyle = 'rgba(6,8,12,0.3)'; sunShadow(g, px + lx, py - z0, ga, -c.turret.w / 2 * q, c.turret.w / 2 * q - q, -c.turret.h / 2 * q + q, c.turret.h / 2 * q - q, 2 * q);
+  const tur = () => put(modelSprite(m, 'tur', ga, q, 0, t, ln), px + lx, py - z0);
+  const bar = () => { if (!m.bar) return; const d = (m.bar.mid - Math.round(t.recoil || 0)) * q; put(modelSprite(m, 'bar', ga, q, 0, t, ln), px + lx + Math.round(Math.cos(ga) * d), py - z0 + Math.round(Math.sin(ga) * d)); };
   if (Math.sin(ga) < 0.15) { bar(); tur(); } else { tur(); bar(); }
 }
 const scorchCache = {};
@@ -929,11 +934,12 @@ function genTerrain(m) {
   if (st === 'city') for (let k = 0; k < 26; k++) { const sp = scorchOf(0.8 + R2() * 1.1, k & 3); g.globalAlpha = 0.6; g.drawImage(sp, (R2() * WW) | 0, (R2() * WH) | 0); g.globalAlpha = 1; }
   return cv;
 }
-// ---- structures. A Block is an integer height map drawn from straight ahead: tops, front walls, hollows and roof fittings all come
-// from the same heights, so courtyards, parapets and broken walls get real depth and real shadows.
+// ---- structures. A Block is an integer height map cut into one-pixel layers: tops, walls, hollows and roof fittings all come
+// from the same heights, so courtyards, parapets and broken walls get real depth and real shadows. drawSlab() stacks the layers in perspective.
 class Block {
   constructor(w, h) { this.w = w; this.h = h; this.z = new Int16Array(w * h); this.c = new Float32Array(w * h * 3); this.f = new Uint8Array(w * h); this.faces = [null]; }
-  // raise or cut a rectangle: z and col are values or (x, y) functions; face(x, k, top, y) gives the colour of a wall k px above the ground
+  // raise or cut a rectangle: z and col are values or (x, y) functions; face(x, k, top, y) gives the colour of a south wall k px above the ground,
+  // face.side(y, k, top, x) that of an east or west wall (default: the same pattern)
   set(x, y, w, h, z, col, face) {
     let id = 0; if (face) { id = this.faces.indexOf(face); if (id < 0) id = this.faces.push(face) - 1; }
     for (let j = Math.max(0, y); j < Math.min(this.h, y + h); j++) for (let i = Math.max(0, x); i < Math.min(this.w, x + w); i++) {
@@ -941,24 +947,95 @@ class Block {
       this.z[p] = v; this.c[p * 3] = c[0]; this.c[p * 3 + 1] = c[1]; this.c[p * 3 + 2] = c[2]; if (face) this.f[p] = id;
     }
   }
-  render(joined) {   // joined(x, y): a neighbouring wall continues here, so no edge is drawn
-    const { w, h, z, c, f, faces } = this; let Z = 0; for (const v of z) if (v > Z) Z = v;
-    const cv = mk(w, h + Z), g = cv.getContext('2d'), im = g.createImageData(w, h + Z), D = im.data;
-    const at = (x, y, own) => x < 0 || y < 0 || x >= w || y >= h ? (joined && joined(x, y) ? own : 0) : z[y * w + x];
-    const put = (x, r, a, b, e, k) => { const i = (r * w + x) * 4; D[i] = a * k; D[i + 1] = b * k; D[i + 2] = e * k; D[i + 3] = 255; };
-    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
-      const p = y * w + x, v = z[p], n = at(x, y - 1, v), s = at(x, y + 1, v), e = at(x + 1, y, v), o = at(x - 1, y, v); let k = 1;
+  slab(joined, o = {}) {   // joined(x, y): a neighbouring wall continues here, so no edge is drawn
+    const { w, h, z, c, f, faces } = this, n = w * h; let Z = 0, lo = 1e9; for (const v of z) { if (v > Z) Z = v; if (v < lo) lo = v; }
+    const at = (x, y, own) => x < 0 || y < 0 || x >= w || y >= h ? (joined && joined(x, y) ? own : 0) : z[y * w + x], T = new Float32Array(n);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {   // light on every top surface
+      const v = z[y * w + x], N = at(x, y - 1, v), S = at(x, y + 1, v), E = at(x + 1, y, v), O = at(x - 1, y, v); let k = 1;
       for (let d = 1; d <= Z - v; d++) { const X = Math.round(x - d * SHX), Y = Math.round(y - d * SHY); if (X < 0 || Y < 0) break; if (z[Y * w + X] >= v + d) { k = 0.6; break; } }
-      if (k === 1) { if (o < v - 1 || n < v - 1) k = 1.16; else if (e < v - 1 || s < v - 1) k = 0.88; }   // one-step slopes stay smooth
-      if (n > v + 1 || o > v + 1) k *= 0.86; else if (e > v + 1) k *= 0.92;
-      if (v > 0) put(x, y - v + Z, c[p * 3], c[p * 3 + 1], c[p * 3 + 2], k);
-      for (let q = v - 1; q >= Math.max(0, s); q--) {   // front wall of this cell, top to bottom
-        const F = faces[f[p]], a = F ? F(x, q, v, y) : [c[p * 3], c[p * 3 + 1], c[p * 3 + 2]], lit = (q === v - 1 ? 0.86 : 0.74) * (q < 1 ? 0.7 : q < 3 ? 0.86 : 1);
-        put(x, y + 1 - q - 1 + Z, a[0], a[1], a[2], lit);
-      }
+      if (k === 1) { if (O < v - 1 || N < v - 1) k = 1.16; else if (E < v - 1 || S < v - 1) k = 0.88; }   // one-step slopes stay smooth
+      if (N > v + 1 || O > v + 1) k *= 0.86; else if (E > v + 1) k *= 0.92;
+      T[y * w + x] = k;
     }
-    g.putImageData(im, 0, 0); cv.Z = Z; cv.ax = w >> 1; cv.ay = (h >> 1) + Z; return cv;
+    const wall = (D, i, x, y, L, dir) => {   // dir 0 south (shade), 1 west (sun), 2 east (deep shade)
+      const p = y * w + x, v = z[p], F = faces[f[p]], a = !F ? [c[p * 3], c[p * 3 + 1], c[p * 3 + 2]] : dir ? (F.side || F)(y, L, v, x) : F(x, L, v, y), k = (dir === 0 ? 0.74 : dir === 1 ? 0.97 : 0.58) * (L === v - 1 ? 1.14 : 1) * (L < 1 ? 0.7 : L < 3 ? 0.86 : 1);
+      D[i] = a[0] * k; D[i + 1] = a[1] * k; D[i + 2] = a[2] * k; D[i + 3] = 255;
+    };
+    const base = o.base === undefined ? lo : o.base, pic = (w, h, fn) => { const D = new Uint8ClampedArray(w * h * 4); for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) fn(D, (y * w + x) * 4, x, y); return { w, h, D }; }, S = { w, h, base, Z };
+    if (base > 0) {   // solid up to here: three flat walls are enough
+      S.south = pic(w, base, (D, i, x, y) => wall(D, i, x, h - 1, base - 1 - y, 0)); S.west = pic(base, h, (D, i, x, y) => wall(D, i, 0, y, x, 1)); S.east = pic(base, h, (D, i, x, y) => wall(D, i, w - 1, y, base - 1 - x, 2));
+    }
+    const layers = []; for (let L = Math.min(base || 1, o.from || 1e9); L <= Z; L++) for (const [X, Y, W, H, a, b] of o.parts || [[0, 0, w, h, 0, Z]]) {
+      if (L < a || L > b) continue; const on = (x, y) => at(x, y, L) >= L;
+      const q = pic(Math.min(W, w - X), Math.min(H, h - Y), (D, i, x, y) => {
+        x += X; y += Y; const p = y * w + x, v = z[p]; if (v < L) return;
+        if (v === L) { const k = T[p]; D[i] = c[p * 3] * k; D[i + 1] = c[p * 3 + 1] * k; D[i + 2] = c[p * 3 + 2] * k; D[i + 3] = 255; return; }
+        wall(D, i, x, y, L, !on(x, y + 1) ? 0 : !on(x - 1, y) ? 1 : !on(x + 1, y) ? 2 : !on(x, y + 2) ? 0 : !on(x - 2, y) ? 1 : !on(x + 2, y) ? 2 : 0);
+      });
+      q.x = X; q.y = Y; q.L = L; layers.push(q);
+    }
+    S.layers = layers; return packSlab(S);
   }
+}
+function packSlab(S) {   // puts all pictures of one object into a single canvas
+  const all = [S.south, S.west, S.east, ...S.layers].filter(Boolean);
+  for (const q of S.layers) {   // trim empty borders
+    let x0 = q.w, y0 = q.h, x1 = -1, y1 = -1; for (let y = 0; y < q.h; y++) for (let x = 0; x < q.w; x++) if (q.D[(y * q.w + x) * 4 + 3]) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    q.tx = x0; q.ty = y0; q.tw = x1 - x0 + 1; q.th = y1 - y0 + 1;
+  }
+  S.layers = S.layers.filter(q => q.tw > 0 && q.th > 0); const put = all.filter(q => q.tw === undefined || (q.tw > 0 && q.th > 0));
+  let W = 64, area = 0; for (const q of put) { W = Math.max(W, (q.tw || q.w) + 1); area += ((q.tw || q.w) + 1) * ((q.th || q.h) + 1); } W = Math.max(W, Math.min(1024, Math.ceil(Math.sqrt(area))));
+  let X = 0, Y = 0, row = 0; for (const q of put.slice().sort((a, b) => (b.th || b.h) - (a.th || a.h))) { const w = q.tw || q.w, h = q.th || q.h; if (X + w > W) { X = 0; Y += row + 1; row = 0; } q.u = X; q.v = Y; X += w + 1; row = Math.max(row, h); }
+  const cv = mk(W, Y + row), g = cv.getContext('2d'), im = g.createImageData(cv.width, cv.height);
+  for (const q of put) { const w = q.tw || q.w, h = q.th || q.h, ox = q.tx || 0, oy = q.ty || 0; for (let y = 0; y < h; y++) { const a = ((y + oy) * q.w + ox) * 4; im.data.set(q.D.subarray(a, a + w * 4), ((q.v + y) * cv.width + q.u) * 4); } }
+  g.putImageData(im, 0, 0); S.cv = cv; S.layers = S.layers.map(q => ({ L: q.L, x: q.x + q.tx, y: q.y + q.ty, w: q.tw, h: q.th, u: q.u, v: q.v }));
+  for (const k of ['south', 'west', 'east']) if (S[k]) S[k] = { u: S[k].u, v: S[k].v }; return S;
+}
+function drawSlab(g, S, x0, y0) {   // S standing with its north-west ground corner at (x0, y0)
+  const { w, h, base: B, cv } = S, x1 = x0 + w, y1 = y0 + h;
+  if (B > 0) {
+    const left = VK > 0 && x0 > VCX, right = VK > 0 && x1 < VCX;   // which side wall faces the camera
+    if (left || right) {
+      const e = left ? x0 : x1, a = Math.round(e), b = Math.round(liftX(e, B)), n = Math.abs(b - a), q = left ? S.west : S.east;
+      for (let i = 0; i < n; i++) { const L = (i + 0.5) / n * B, t = Math.round(liftY(y0, L)), k = L | 0; g.drawImage(cv, q.u + (left ? k : B - 1 - k), q.v, 1, h, left ? a + i : a - 1 - i, t, 1, Math.round(liftY(y1, L)) - t); }
+    }
+    const lo = Math.round(y1), hi = Math.round(liftY(y1, B)), n = lo - hi;
+    for (let i = 0; i < n; i += 2) {   // front wall, two screen rows at a time
+      const d = Math.min(2, n - i), L0 = i / n * B, L1 = (i + d) / n * B, m = (L0 + L1) / 2, X = Math.round(liftX(x0, m)); g.drawImage(cv, S.south.u, S.south.v + B - L1, w, L1 - L0, X, lo - i - d, Math.round(liftX(x1, m)) - X, d);
+    }
+  }
+  for (const q of S.layers) { const k = 1 + VK * q.L, f = q.w < 40 ? Math.round : Math.ceil, e = q.h < 40 ? Math.round : Math.ceil; g.drawImage(cv, q.u, q.v, q.w, q.h, Math.round(liftX(x0 + q.x, q.L)), Math.round(liftY(y0 + q.y, q.L)), f(q.w * k), e(q.h * k)); }
+}
+const slabBox = (o, r = 0) => { const Z = o.spr.Z, x1 = o.x + o.w, y1 = o.y + o.h; return [Math.min(o.x, liftX(o.x, Z)) - r, liftY(o.y, Z) - r, Math.max(x1, liftX(x1, Z)) + r, y1 + r]; };   // screen area covered, in world px
+const slabHides = (o, x, y) => { for (let i = 0; i <= 6; i++) { const z = o.spr.Z * i / 6; if (x > liftX(o.x, z) && x < liftX(o.x + o.w, z) && y > liftY(o.y, z) && y < liftY(o.y + o.h, z)) return true; } return false; };
+function fieldSlab(F, turn = false, step = 1) {   // the same layers from a Field model (rocks, trees, towers, cars); turn = a quarter turn clockwise
+  const { W, H, S, hi, lo, ct, cs, nx, ny, ka, wz, wheels } = F, w = Math.round(turn ? F.h : F.w), h = Math.round(turn ? F.w : F.h), n = w * h, top = new Float32Array(n), bot = new Float32Array(n), T = new Float32Array(n * 3), C = new Float32Array(n * 3), M = new Int32Array(n), G = new Uint8Array(n); let Z = 0;
+  const sl = Math.hypot(SUN[0], SUN[1]), slope = SUN[2] / sl;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    let k = 0, best = -1; const p = j * w + i, t = [0, 0, 0], q = [0, 0, 0];
+    for (let b = 0; b < S; b++) for (let a = 0; a < S; a++) {
+      const sx = i + (a + 0.5) / S - w / 2, sy = j + (b + 0.5) / S - h / 2, ix = ((turn ? sy : sx) * S + W / 2) | 0, iy = ((turn ? -sx : sy) * S + H / 2) | 0, id = iy * W + ix; if (ix < 0 || iy < 0 || ix >= W || iy >= H || !(hi[id] > 0)) continue;
+      const gx = turn ? -ny[id] : nx[id], gy = turn ? nx[id] : ny[id], m = Math.hypot(gx, gy), cl = m > 1.4 ? 1.4 / m : 1, dt = (gx * cl * SUN[0] + gy * cl * SUN[1] + SUN[2]) / Math.sqrt(1 + (m * cl) ** 2); let L = (0.4 + 0.87 * Math.max(0, dt)) * ka[id]; if (m < 4 && !F.sf && !wheels) G[p] = Math.max(G[p], Math.ceil(m * ZK));
+      const dx = (turn ? SUN[1] : SUN[0]) / sl * S, dy = (turn ? -SUN[0] : SUN[1]) / sl * S;
+      for (let d = 1; d < 6; d++) { const u = (ix + 0.5 + dx * d) | 0, v = (iy + 0.5 + dy * d) | 0; if (u < 0 || v < 0 || u >= W || v >= H) break; if (hi[v * W + u] > hi[id] + 0.5 + d * slope) { L *= 0.68; break; } }
+      const sd = 0.5 + 0.44 * (m > 0.05 ? (gx * SUN[0] + gy * SUN[1]) / m / sl * 0.5 + 0.5 : 0.4);
+      for (let e = 0; e < 3; e++) { t[e] += ct[id * 3 + e] * L; q[e] += cs[id * 3 + e] * sd; } k++; if (best < 0 || hi[id] > hi[best]) best = id;
+    }
+    if (k * 2 < S * S) continue; for (let e = 0; e < 3; e++) { T[p * 3 + e] = t[e] / k; C[p * 3 + e] = q[e] / k; }
+    M[p] = best; top[p] = Math.max(1, Math.round(hi[best] * ZK)); bot[p] = Math.floor(lo[best] * ZK); if (top[p] > Z) Z = top[p];
+  }
+  const layers = []; for (let L = 1; L <= Z; L += step) {
+    const D = new Uint8ClampedArray(n * 4); for (let p = 0; p < n; p++) {
+      if (top[p] < L || bot[p] > L + step - 1) continue; const i = p * 4; D[i + 3] = 255;
+      if (top[p] < L + step + G[p]) {   // tops and smooth slopes
+        D[i] = T[p * 3]; D[i + 1] = T[p * 3 + 1]; D[i + 2] = T[p * 3 + 2]; continue; }
+      const id = M[p], z = L / ZK, mx = (id % W + 0.5 - W / 2) / S, my = ((id / W | 0) + 0.5 - H / 2) / S; let k = (F.sf ? F.sf(mx, my, z) : 1) * (L < 2 ? 0.7 : L < 4 ? 0.86 : 1), r = C[p * 3], a = C[p * 3 + 1], b = C[p * 3 + 2];
+      if (wheels && z < wz[id]) { let c = TRDK; for (const v of wheels) { const d = Math.hypot(mx - v[0], z - v[1]) / v[2]; if (d < 1.1) c = d < 0.5 ? F.hub : RUBBER; } [r, a, b] = c; k = 0.9; }
+      D[i] = r * k; D[i + 1] = a * k; D[i + 2] = b * k;
+    }
+    layers.push({ w, h, D, x: 0, y: 0, L });
+  }
+  return packSlab({ w, h, base: 0, Z, layers });
 }
 const vary = (c, k) => [c[0] * k, c[1] * k, c[2] * k];
 function masonry(u, v, bw, bh, c, mort, sd = 0) {   // courses of bricks or stones, each with its own tone
@@ -977,16 +1054,19 @@ function stoneWall(X, Y, w, h, H, st) {   // dry-stone wall with cap stones; mos
 }
 function brickHall(X, Y, w, h, H) {   // burnt-out factory wall: brick with concrete pilasters and a broken top
   const b = new Block(w, h), long = w >= h, sootAt = (x, y) => 1 - clamp((structN(x * 0.4, y * 0.4) - 0.5) * 2.2, 0, 0.5);
+  const face = (x, k, top) => hall(X + x, Y, k, long); face.side = (y, k) => hall(Y + y, X, k, !long);
+  const hall = (a, sd, k, show) => { const q = a % 40; if (show && q < 5) return q === 4 ? [98, 95, 90] : [136, 132, 125]; if (show && q > 15 && q < 31 && k > 3 && k < H - 2) return q === 16 || q === 23 || q === 30 || k === 4 ? [92, 88, 82] : hash2(a >> 2, k >> 2) < 0.4 ? [104, 116, 120] : [34, 32, 32]; return vary(masonry(a, k + 1, 6, 3, BRICK, BMORT, sd), sootAt(a, sd + k * 3)); };
   b.set(0, 0, w, h, (x, y) => { const a = long ? X + x : Y + y; return a % 40 < 5 ? H + 1 : H - (hash2(a >> 2, 5) < 0.2 ? 1 + (hash2(a >> 2, 9) * 4 | 0) : 0); },
     (x, y) => { const a = long ? X + x : Y + y; return a % 40 < 5 ? vary([134, 130, 124], 0.94 + hash2(X + x, Y + y) * 0.1) : vary(masonry(X + x, Y + y, 6, 3, BRICK, BMORT, 1), sootAt(X + x, Y + y)); },
-    (x, k, top) => { if (long && (X + x) % 40 < 5) return (X + x) % 40 === 4 ? [98, 95, 90] : [136, 132, 125]; const q = (X + x) % 40; if (long && q > 15 && q < 31 && k > 3 && k < H - 2) return q === 16 || q === 23 || q === 30 || k === 4 ? [92, 88, 82] : hash2((X + x) >> 2, k >> 2) < 0.4 ? [104, 116, 120] : [34, 32, 32]; return vary(masonry(X + x, k + 1, 6, 3, BRICK, BMORT, Y), sootAt(X + x, Y + k * 3)); });
+    face);
   return b;
 }
 function barrierBlock(X, Y, w, h, H) {   // concrete road barriers standing end to end
   const b = new Block(w, h), long = w >= h, L = Math.max(w, h), seg = 15, stripe = a => a < 5 || a >= L - 5;
   const conc = (x, y) => vary([172, 168, 158], 0.9 + hash2(X + x, Y + y) * 0.1 + (structN(X + x, Y + y) - 0.5) * 0.2);
+  const mkFace = run => (x, k) => run && x % seg === seg - 1 ? [70, 68, 64] : (run ? stripe(x) : true) && k > 1 && ((x + k) >> 2) & 1 ? [196, 162, 58] : conc(x, k + 50), face = mkFace(long); face.side = mkFace(!long);
   b.set(0, 0, w, h, (x, y) => { const a = long ? x : y, q = long ? y : x, W = Math.min(w, h); if (a % seg === seg - 1) return H - 3; return q < 2 || q >= W - 2 ? H - 3 : H; }, (x, y) => stripe(long ? x : y) && ((x + y) >> 2) & 1 ? [196, 162, 58] : conc(x, y),
-    (x, k) => (long ? x : 0) % seg === seg - 1 && long ? [70, 68, 64] : (long ? stripe(x) : true) && k > 1 && ((x + k) >> 2) & 1 ? [196, 162, 58] : conc(x, k + 50));
+    face);
   return b;
 }
 function ruinBlock(X, Y, w, h, H) {   // roofless brick house: broken walls around a floor full of rubble
@@ -1001,14 +1081,15 @@ function ruinBlock(X, Y, w, h, H) {   // roofless brick house: broken walls arou
   for (let i = 0; i < 3; i++) { const bx = T + 4 + (R() * Math.max(1, w - 2 * T - 26)) | 0, by = T + 6 + (R() * Math.max(1, h - 2 * T - 14)) | 0, ln = 16 + R() * 14 | 0, sl = R() < 0.5 ? 0.35 : -0.25; for (let q = 0; q < ln; q++) b.set(bx + q, by + Math.round(q * sl), 1, 2, 4, [104, 74, 46]); }   // fallen roof beams
   wall(0, 0, w, T, 1); wall(0, 0, T, h, 2); wall(w - T, 0, T, h, 3); wall(0, h - T, w, T, 4);
   const door = Math.round(w * 0.3); b.set(door, h - T, 9, T, 1, [98, 84, 66]);   // doorway through the front wall
-  const base = b.faces[b.faces.indexOf(brick)]; b.faces[b.faces.indexOf(brick)] = (x, k, top) => { const q = x - door - 18; return q >= 0 && x < w - 8 && q % 15 < 6 && k > 3 && k < 9 && top >= H - 2 ? (q % 15 === 0 || k === 4 ? [150, 138, 118] : [30, 28, 28]) : base(x, k); };
+  const holes = (from, len) => (x, k, top) => { const q = x - from; return q >= 0 && x < len - 8 && q % 15 < 6 && k > 3 && k < 9 && top >= H - 2 ? (q % 15 === 0 || k === 4 ? [150, 138, 118] : [30, 28, 28]) : brick(x, k); }, front = holes(door + 18, w); front.side = holes(12, h); b.faces[b.faces.indexOf(brick)] = front;
   return b;
 }
 function cabinBlock(X, Y, w, h, H) {   // log cabin with a pitched, snowed-in roof
   const b = new Block(w, h), horiz = w >= h, half = (horiz ? h : w) / 2, rise = Math.min(12, Math.round(half * 0.42));
   const snowRoof = (x, y) => { const a = horiz ? y : x, d = horiz ? Math.min(y, h - 1 - y) : Math.min(x, w - 1 - x), n = structN(X + x, Y + y), sl = a > half ? 0.86 : 1.02, seam = (horiz ? x : y) % 4 === 0 ? 0.7 : 1;
     return d < 1 + n * 3.4 ? vary([112, 82, 54], seam) : n > 0.74 ? vary([120, 92, 64], seam * sl) : vary(SNOW, sl * (0.95 + (n - 0.5) * 0.16 + hash2(X + x, Y + y) * 0.03)); };
-  const log = (x, k, top, y) => { if (k >= H) return vary(snowRoof(x, y), 1.17); if (k >= H - 1) return [72, 54, 38]; const end = x < 4 || x >= w - 4, r = k % 3; const dx = x - Math.round(w * 0.5) + 4; if (dx >= 0 && dx < 8 && k < 10) return dx === 0 || dx === 7 || k === 9 ? [150, 122, 84] : dx === 5 && k === 4 ? [190, 176, 120] : vary([92, 64, 40], dx % 3 === 1 ? 0.8 : 1); for (const wx of [Math.round(w * 0.2), Math.round(w * 0.74)]) { const q = x - wx; if (q >= 0 && q < 8 && k > 3 && k < 10) return q === 0 || q === 7 || k === 4 || k === 9 ? [164, 138, 98] : q === 3 || k === 7 ? [120, 98, 68] : k > 7 ? [126, 150, 168] : [48, 62, 76]; } return vary([134, 98, 62], (r === 0 ? 0.6 : r === 2 ? 1.12 : 0.95) * (end ? (r === 0 ? 0.8 : 1.12) : 1) * (0.93 + hash2(x >> 3, k / 3 | 0) * 0.14)); };
+  const mkLog = (len, gable, roof, door) => (x, k, top, y) => { if (k >= H) return gable ? k >= top - 1 ? [226, 232, 241] : vary([128, 96, 64], x % 4 === 0 ? 0.68 : 0.95) : vary(roof(x, y), 1.17); if (k >= H - 1) return [72, 54, 38]; const end = x < 4 || x >= len - 4, r = k % 3; const dx = x - Math.round(len * 0.5) + 4; if (door && dx >= 0 && dx < 8 && k < 10) return dx === 0 || dx === 7 || k === 9 ? [150, 122, 84] : dx === 5 && k === 4 ? [190, 176, 120] : vary([92, 64, 40], dx % 3 === 1 ? 0.8 : 1); for (const wx of [Math.round(len * 0.2), Math.round(len * 0.74)]) { const q = x - wx; if (q >= 0 && q < 8 && k > 3 && k < 10) return q === 0 || q === 7 || k === 4 || k === 9 ? [164, 138, 98] : q === 3 || k === 7 ? [120, 98, 68] : k > 7 ? [126, 150, 168] : [48, 62, 76]; } return vary([134, 98, 62], (r === 0 ? 0.6 : r === 2 ? 1.12 : 0.95) * (end ? (r === 0 ? 0.8 : 1.12) : 1) * (0.93 + hash2(x >> 3, k / 3 | 0) * 0.14)); };
+  const log = mkLog(w, !horiz, snowRoof, true); log.side = mkLog(h, horiz, (y, x) => snowRoof(x, y), false);
   b.set(0, 0, w, h, (x, y) => { const d = horiz ? Math.min(y, h - 1 - y) : Math.min(x, w - 1 - x); return H + Math.round(d / half * rise); }, snowRoof, log);
   const cx = w - 16, cy = Math.round(h * 0.3); b.set(cx, cy, 8, 7, H + rise + 6, (x, y) => x > cx + 1 && x < cx + 6 && y > cy + 1 && y < cy + 5 ? [26, 24, 24] : vary(SNOW, 0.96), (x, k) => masonry(x, k, 5, 3, [140, 118, 104], [92, 82, 76]));
   return b;
@@ -1016,8 +1097,8 @@ function cabinBlock(X, Y, w, h, H) {   // log cabin with a pitched, snowed-in ro
 const CITY_WALLS = [[[178, 164, 140], 0], [[150, 96, 74], 1], [[164, 160, 150], 0], [[176, 146, 112], 0], [[132, 112, 98], 1]];
 function cityBlock(X, Y, w, h, H, seed) {   // apartment house: windows by storey, cornice, flat roof with real fittings
   const b = new Block(w, h), R = mulberry32((seed * 1e6) | 0), [wall, isBrick] = CITY_WALLS[(seed * 5) | 0], ruined = seed < 0.3, trim = mixC(wall, [214, 206, 190], 0.55), roof = [[112, 108, 102], [126, 112, 96], [98, 100, 104], [120, 104, 90], [108, 106, 96]][(seed * 5) | 0];
-  const pitch = 9, wins = Math.max(1, Math.floor((w - 8) / pitch)), mx = Math.round((w - wins * pitch + 3) / 2), door = Math.floor(wins / 2) * pitch + mx - 1, shop = R() < 0.45;
-  const face = (x, k, top) => {
+  const pitch = 9, shop = R() < 0.45, parts = b.parts = [], mkFace = (w, X, Y, shop) => { const wins = Math.max(1, Math.floor((w - 8) / pitch)), mx = Math.round((w - wins * pitch + 3) / 2), door = shop === null ? -99 : Math.floor(wins / 2) * pitch + mx - 1; b.base = H;
+  return (x, k, top) => {
     if (k >= top - 1) return vary(trim, 1.12); if (k === top - 3) return vary(wall, 0.66); if (k >= top - 4) return trim;
     const plain = isBrick ? masonry(X + x, k + 1, 6, 3, wall, vary(wall, 0.74), Y) : vary(wall, 0.95 + hash2(x, k + Y) * 0.06 - clamp((structN(x + X, k * 0.5 + Y) - 0.56) * 1.3, 0, 0.25));
     if (x < 2 || x >= w - 2) return k % 6 < 4 ? vary(trim, 1.02) : vary(trim, 0.78);
@@ -1033,18 +1114,20 @@ function cityBlock(X, Y, w, h, H, seed) {   // apartment house: windows by store
     if (i === 0 || i === 5) return trim;
     if (ruined && t < 0.4) return t < 0.15 ? ((s + i) % 3 === 0 ? [96, 70, 46] : [126, 96, 64]) : [28, 26, 27];
     if (t > 0.86) return i < 3 ? [150, 134, 112] : [58, 70, 82]; return s === 5 ? [128, 146, 156] : s === 4 && i < 3 ? [96, 114, 126] : [54, 66, 78];
-  };
+  }; }, face = mkFace(w, X, Y, shop); face.side = mkFace(h, Y, X, null);
   b.set(0, 0, w, h, H, (x, y) => { const n = structN(X + x, Y + y), pt = hash2(((X + x) / 23) | 0, ((Y + y) / 19) | 0), seam = (Y + y) % 19 === 0 || (X + x) % 23 === 0; return vary(roof, (seam ? 0.86 : 1) * (0.92 + n * 0.12 + pt * 0.1) * (0.96 + hash2(X + x, Y + y) * 0.08)); }, face);
-  const ring = (x, y, ww, hh) => b.set(x, y, ww, hh, H + 3, (i, j) => vary(trim, ((i + j) % 17 === 0 ? 0.8 : 1) * (0.94 + hash2(X + i, Y + j) * 0.07)), face);
+  const ring = (x, y, ww, hh) => parts.push([x, y, ww, hh, H + 1, H + 3]) && b.set(x, y, ww, hh, H + 3, (i, j) => vary(trim, ((i + j) % 17 === 0 ? 0.8 : 1) * (0.94 + hash2(X + i, Y + j) * 0.07)), face);
   ring(0, 0, w, 3); ring(0, 0, 3, h); ring(w - 3, 0, 3, h); ring(0, h - 3, w, 3);
   const used = [], hx = w * (0.3 + R() * 0.4), hy = h * (0.3 + R() * 0.35), hr = Math.min(w, h) * (0.2 + R() * 0.1);
   const free = (x, y, ww, hh) => x > 5 && y > 9 && x + ww < w - 5 && y + hh < h - 4 && !(ruined && Math.hypot(x + ww / 2 - hx, y + hh / 2 - hy) < hr + Math.max(ww, hh)) && !used.some(u => x < u[0] + u[2] + 5 && x + ww + 5 > u[0] && y < u[1] + u[3] + 11 && y + hh + 11 > u[1]);
-  const spot = (ww, hh, fn) => { for (let t = 0; t < 14; t++) { const x = 6 + (R() * (w - ww - 12)) | 0, y = 10 + (R() * (h - hh - 15)) | 0; if (free(x, y, ww, hh)) { used.push([x, y, ww, hh]); fn(x, y); return; } } };
+  const spot = (ww, hh, fn) => { for (let t = 0; t < 14; t++) { const x = 6 + (R() * (w - ww - 12)) | 0, y = 10 + (R() * (h - hh - 15)) | 0; if (free(x, y, ww, hh)) { used.push([x, y, ww, hh]); parts.push([x, y, ww, hh, H + 1, H + 12]); fn(x, y); return; } } };
   spot(14, 11, (x, y) => b.set(x, y, 14, 11, H + 9, (i, j) => vary([124, 116, 106], i === x || j === y ? 1.1 : 1), (i, k) => i - x > 4 && i - x < 10 && k < H + 7 ? [72, 60, 50] : isBrick ? masonry(i, k, 6, 3, wall, vary(wall, 0.74)) : vary(wall, 0.95)));   // stairhead
   for (let q = 0, n = 1 + w * h / 6000; q < n; q++) spot(10, 8, (x, y) => b.set(x, y, 10, 8, H + 5, (i, j) => { const d = Math.hypot(i - x - 4.5, j - y - 3.5); return d < 3.3 ? (d < 1 ? [150, 150, 146] : (i + j) & 1 ? [58, 60, 62] : [92, 94, 94]) : [170, 170, 164]; }, (i, k) => (k & 1) ? [112, 112, 108] : [156, 156, 150]));   // ventilation units
   if (R() < 0.6) spot(18, 9, (x, y) => b.set(x, y, 18, 9, (i, j) => H + 1 + Math.round(2.4 - Math.abs(j - y - 4) * 0.6), (i, j) => (i - x) % 6 === 0 || j === y || j === y + 8 ? [120, 118, 110] : j - y < 4 ? [126, 148, 160] : [84, 104, 118]));   // skylight
   for (let q = 0; q < 3; q++) spot(3, 3, (x, y) => b.set(x, y, 3, 3, H + 5, (i, j) => i === x + 1 && j === y + 1 ? [30, 28, 28] : [148, 132, 118], () => [118, 100, 88]));   // chimney pots
+  parts.push([0, 0, w, h, H, H]);
   if (ruined) {   // shell hole: the storey below is visible
+    const r = Math.ceil(hr + 10), x0 = Math.max(3, Math.floor(hx - r)), y0 = Math.max(3, Math.floor(hy - r)); parts.push([x0, y0, Math.min(w - 3, Math.ceil(hx + r)) - x0, Math.min(h - 3, Math.ceil(hy + r)) - y0, H - 9, H - 1]); b.from = H - 9;
     b.set(0, 0, w, h, (x, y) => { if (x < 5 || y < 5 || x >= w - 5 || y >= h - 5) return null; const d = Math.hypot(x - hx, y - hy) + (structN(X + x * 1.6, Y + y * 1.6) - 0.5) * 12 + (hash2(X + x, Y + y) - 0.5) * 2; if (d > hr) return null; if (d > hr - 1.6) return H - 1; const m = structN(x + 60, y + 20); return H - 9 + Math.round(clamp((m - 0.52) * 14, 0, 5)); },
       (x, y, v) => v === H - 1 ? [156, 146, 130] : v > H - 9 ? (hash2(x, y) < 0.6 ? vary(BRICK, 0.7 + hash2(x + 9, y) * 0.4) : vary([150, 142, 130], 0.8 + hash2(y, x) * 0.25)) : vary([104, 82, 60], ((y + Y) % 4 === 0 ? 0.65 : 1) * (0.85 + hash2(x / 13 | 0, y >> 2) * 0.25)), (x, k) => k === H - 2 ? [150, 142, 130] : masonry(x, k, 6, 3, vary(BRICK, 0.85), vary(BMORT, 0.8)));
     for (let q = 0; q < 5; q++) { const a = Math.round(hx - hr * 0.7 + q * hr * 0.35), t = Math.round(hy - hr * 0.7 + R() * 5); b.set(a, t, 2, Math.round(hr * (0.5 + R() * 0.7)), (x, y) => Math.hypot(x - hx, y - hy) < hr ? H - 3 : null, [92, 66, 44]); }
@@ -1053,8 +1136,9 @@ function cityBlock(X, Y, w, h, H, seed) {   // apartment house: windows by store
 }
 function containerBlock(X, Y, w, h, H, seed) {   // shipping container: corrugated sides, corner castings, doors on the short end
   const b = new Block(w, h), P = [[150, 78, 52], [66, 92, 118], [84, 106, 74], [172, 138, 74]][(seed * 4) | 0], horiz = w >= h, rust = (x, y) => structN(X + x * 1.3, Y + y * 1.3) > 0.68;
+  const mkFace = (len, doors) => (x, k, top) => { if (x < 2 || x >= len - 2 || k >= top - 1 || k < 1) return vary(P, 0.86); if (doors) { const q = x - (len >> 1); return q === 0 ? [40, 36, 32] : Math.abs(q) === 3 || Math.abs(q) === 6 ? [188, 180, 164] : k === 4 && Math.abs(q) < 6 ? vary(P, 0.7) : P; } return rust(x, k + 30) ? [122, 76, 50] : vary(P, x % 3 === 0 ? 0.66 : x % 3 === 1 ? 1.12 : 0.98); }, face = mkFace(w, !horiz); face.side = mkFace(h, horiz);
   b.set(0, 0, w, h, H, (x, y) => { const a = horiz ? x : y, L = Math.max(w, h), e = (x < 3 || x >= w - 3) && (y < 3 || y >= h - 3); return e ? vary(P, 0.72) : rust(x, y) ? [122, 76, 50] : vary(P, a < 2 || a >= L - 2 ? 0.9 : a % 3 === 0 ? 0.84 : 1.08); },
-    (x, k, top) => { if (x < 2 || x >= w - 2 || k >= top - 1 || k < 1) return vary(P, 0.86); if (!horiz) { const q = x - (w >> 1); return q === 0 ? [40, 36, 32] : Math.abs(q) === 3 || Math.abs(q) === 6 ? [188, 180, 164] : k === 4 && Math.abs(q) < 6 ? vary(P, 0.7) : P; } return rust(x, k + 30) ? [122, 76, 50] : vary(P, x % 3 === 0 ? 0.66 : x % 3 === 1 ? 1.12 : 0.98); });
+    face);
   return b;
 }
 function machineBlock(X, Y, w, h, H, seed) {   // heavy press: plinth, housings, pipes, hazard edge
@@ -1072,9 +1156,9 @@ function statueBlock(X, Y, w, h, H) {   // stepped plinth and an obelisk
   s(0, 3); s(3, 6); s(Math.round(w * 0.26), H + 3); const o = Math.round(w * 0.38); for (let i = 0; o + (i >> 1) < w / 2 - 1 && i < 12; i++) s(o + (i >> 1), H + 12 + i * 2);
   return b;
 }
-// ---- organic and round things: Field models, drawn at one fixed angle
+// ---- organic and round things: Field models, sliced into layers by fieldSlab()
 const facets = (R, n, r, H, steep) => { const P = Array.from({ length: n }, (_, i) => { const a = i / n * TAU + (R() - 0.5) * 0.7; return [Math.cos(a), Math.sin(a), r * (0.62 + R() * 0.34), steep * (0.6 + R() * 0.9)]; }), tx = (R() - 0.5) * 0.3, ty = (R() - 0.5) * 0.3; return (x, y) => { let z = H + x * tx + y * ty; for (const p of P) z = Math.min(z, (p[2] - x * p[0] - y * p[1]) * p[3] + H * 0.35); return z; }; };
-function rockSprite(r, seed, style, H) {
+function rockSlab(r, seed, style, H) {
   const s1 = seed * 1.7, s2 = seed * 2.3, R = mulberry32(seed * 91 + 7), f = new Field(r * 2 + 2, r * 2 + 2, 1), rad = a => r * (0.86 + 0.09 * Math.sin(3 * a + s1) + 0.05 * Math.sin(5 * a + s2)), n = makeNoise(seed * 13 + 1, 4);
   if (style === 'city') {   // heap of masonry
     f.disc(0, 0, r * 0.96, d => Math.max(0.8, H * (1 - d * d) * 0.8), (x, y) => vary([120, 108, 94], 0.7 + hash2(x + 40, y + 40) * 0.5));
@@ -1086,9 +1170,9 @@ function rockSprite(r, seed, style, H) {
       const v = n(x + 90, y + 20), c = vary([142, 137, 126], 0.86 + v * 0.22 + (hash2(x + 60, y + 60) - 0.5) * 0.12), z = A(x, y); if (Math.abs(n(x * 0.7 + 20, y * 0.7 + 70) - 0.5) < 0.02) return vary(c, 0.66);
       if (style === 'winter') return z > H * 0.62 && v > 0.3 ? SNOW : c; return z > H * 0.5 && v > 0.6 ? [104, 112, 68] : v < 0.24 ? [158, 152, 120] : c; }, { side: [122, 117, 107] });
   }
-  return renderField(f.finish(), 0, 1, 1);
+  return fieldSlab(f.finish());
 }
-function towerSprite(r, kind, seed, H) {
+function towerSlab(r, kind, seed, H) {
   const f = new Field(r * 2 + 2, r * 2 + 2, 1), R = mulberry32(seed * 17 + 3);
   if (kind === 'chimney') {   // tapered brick stack with iron hoops
     const rt = r * 0.72; f.add(-r, r, -r, r, (x, y) => { const d = Math.hypot(x, y); if (d >= r) return 0; if (d < rt * 0.62) return H - 7; return d < rt ? H : Math.max(1, H * (r - d) / (r - rt)); }, (x, y) => { const d = Math.hypot(x, y); return d < rt * 0.62 ? [26, 23, 22] : d < rt ? vary([150, 128, 112], 0.9 + hash2(x + 40, y + 40) * 0.15) : BRICK; }, { side: BRICK });
@@ -1101,25 +1185,26 @@ function towerSprite(r, kind, seed, H) {
     for (let i = 0; i < r * 2.4; i++) { const a = R() * TAU, d = Math.sqrt(R()) * r * 0.82, x = Math.cos(a) * d, y = Math.sin(a) * d, z = H * (1 - (d / r) ** 2) + 1 + R() * 3, w = 1 + R() * 4, h = 1 + R() * 2.4, c = vary(C[(R() * 5) | 0], 0.8 + R() * 0.35), t = (R() - 0.5) * 0.5; if (Math.hypot(Math.abs(x) + w, Math.abs(y) + h) < r) f.add(x - w, x + w, y - h, y + h, (X) => z + (X - x) * t, c); }
     for (let i = 0; i < 2; i++) { const x = (R() - 0.5) * r, y = (R() - 0.5) * r; f.disc(x, y, 2.6, H + 2.5, RUBBER); f.disc(x, y, 1.1, H + 2, [120, 116, 108]); }
   }
-  return renderField(f.finish(), 0, 1, 1);
+  return fieldSlab(f.finish());
 }
-function treeSprite(r, seed, style) {   // canopy as a height field: clumps of leaves, layered pine boughs or burnt scrub
+function treeSlab(r, seed, style) {   // canopy as a height field: clumps of leaves, layered pine boughs or burnt scrub
+  seed %= 7; const key = 'tree' + style + r + '_' + seed; if (artCache[key]) return artCache[key];
   const R = mulberry32(seed + 300), n = makeNoise(seed * 7 + 5, 3), n2 = makeNoise(seed * 5 + 2, 7), f = new Field(r * 2 + 4, r * 2 + 4, 1), sp = [];
   if (style === 'winter') {
     const trees = r > 16 ? [[-r * 0.36, -r * 0.24, r * 0.62], [r * 0.38, -r * 0.1, r * 0.58], [-r * 0.02, r * 0.34, r * 0.64]] : [[0, 0, r * 0.96]];
     for (const [cx, cy, rr] of trees) { const T = 5, H = rr * 1.75, ph = R() * 9, tw = R();
       for (let t = 0; t < T; t++) { const rt = rr * (1 - t / T * 0.86), z0 = 3 + H * t / T; f.add(cx - rt, cx + rt, cy - rt, cy + rt, (x, y) => { const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx), e = rt * (0.84 + 0.16 * Math.sin(a * 9 + ph + t * 2)); return d > e ? 0 : z0 + (1 - d / rt) * H / T * 1.5 + (hash2(x + 50, y + 50 + t) - 0.5) * 1.1; },
         (x, y) => { const d = Math.hypot(x - cx, y - cy) / rt, s = n(x + 60, y + 60 + t * 9); return d < 0.62 + s * 0.42 && s > 0.36 ? vary(SNOW, 0.97) : vary([54, 82, 62], 0.72 + s * 0.6 + tw * 0.1); }, { side: [34, 54, 42], lo: z0 - 1.5 }); } }
-    return renderField(f.finish(), 0, 1, 1);
+    return (artCache[key] = fieldSlab(f.finish(), false, 2));
   }
   const burnt = style === 'factory', city = style === 'city', H = r * (burnt ? 0.5 : 0.72), base = burnt ? 1 : 3, C = burnt ? [[84, 74, 54], [104, 90, 62], [72, 64, 50]] : city ? [[84, 112, 56], [98, 126, 62], [74, 100, 52]] : [[74, 100, 44], [88, 114, 50], [98, 118, 54]], N = burnt ? 9 : 11;
   sp.push([0, 0, r * 0.7, H]); for (let i = 0; i < N; i++) { const a = i / N * TAU + R() * 0.6, d = r * (0.42 + R() * 0.24); sp.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.26 + R() * 0.16), H * (0.4 + R() * 0.36)]); } for (let i = 0; i < 6; i++) { const a = R() * TAU, d = r * R() * 0.4; sp.push([Math.cos(a) * d, Math.sin(a) * d, r * (0.24 + R() * 0.12), H * (0.95 + R() * 0.24)]); }
   sp.forEach(([cx, cy, q, h], i) => { const c = C[i % 3]; f.add(cx - q - 1, cx + q + 1, cy - q - 1, cy + q + 1, (x, y) => { const d = Math.hypot(x - cx, y - cy) + (n(x + 50, y + 50) - 0.5) * 3.2 + (hash2(x + 50, y + 50) - 0.5) * 1.4; if (d >= q) return 0; if (burnt && n(x + 90, y + 90) < 0.3) return 0; return base + h * 0.55 + Math.sqrt(1 - (d / q) ** 2) * q * 0.62 + (hash2(x + 70, y + 50) - 0.5) * 1.5; },
     (x, y) => vary(c, 0.8 + n(x + 80, y + 30) * 0.34 + (hash2(x + 30, y + 70) < 0.1 ? 0.18 : 0)), { side: vary(c, 0.62), lo: base + h * 0.2 }); });
-  return renderField(f.finish(), 0, 1, 1);
+  return (artCache[key] = fieldSlab(f.finish(), false, 2));
 }
 const CAR_COLS = [[142, 62, 50], [74, 96, 116], [176, 168, 148], [84, 104, 78], [168, 138, 78], [98, 98, 98]], artCache = {};
-function carSprite(vert, ci, wreck) {   // pre-war sedan
+function carSlab(vert, ci, wreck) {   // pre-war sedan
   const key = 'car' + vert + ci % 6 + wreck; if (artCache[key]) return artCache[key]; const B = CAR_COLS[ci % 6], f = new Field(22, 11, 2), G = [66, 82, 94], cr = wreck ? 1.2 : 0;
   f.hub = [150, 146, 136]; f.wheels = [[-6.4, 1.8, 1.8], [6.2, 1.8, 1.8]];
   f.add(-10.4, 10.4, -4.4, 4.4, (x, y) => { const e = Math.min(1, (10.6 - Math.abs(x)) * 0.8); return (x > 3 ? 4.3 - (x - 3) * 0.08 - Math.abs(y) * 0.12 : x < -6.4 ? 4.1 - (-6.4 - x) * 0.18 : 4.3) * (0.6 + 0.4 * e); }, B, { lo: 0.9 });
@@ -1127,19 +1212,19 @@ function carSprite(vert, ci, wreck) {   // pre-war sedan
   for (const s of [-1, 1]) f.add(-3.4, 3.2, s < 0 ? -5.2 : 4.2, s < 0 ? -4.2 : 5.2, 1.7, vary(B, 0.6), { lo: 0.9 });
   if (!wreck) { f.add(-6.2, 3, -3.9, 3.9, 6 - cr, (x, y) => x > 1.4 || x < -4.8 || Math.abs(y) > 3.3 ? G : B, { side: G }); f.add(-4.6, 1.4, -3.3, 3.3, 7.2, vary(B, 1.1), { side: G }); f.paint(9.6, 10.6, -4, -2.6, LAMPC); f.paint(9.6, 10.6, 2.6, 4, LAMPC); f.add(10, 11, -4, 4, 2.6, [168, 164, 154], { lo: 1.2 }); f.tint(3.6, 9.4, -0.2, 0.3, 0.7); }
   else { f.add(-6, 2.6, -3.9, 3.9, (x, y) => Math.abs(y) > 3.2 || x > 1.9 || x < -5.3 ? 5.2 : 0, B); f.paint(-5.2, 1.8, -3.1, 3.1, [30, 28, 28], 2.4); f.paint(4, 8.6, -3, 3, [40, 36, 34], 1); }
-  return (artCache[key] = renderField(f.finish(wreck), vert ? PI2 : 0, 1, 2));
+  return (artCache[key] = fieldSlab(f.finish(wreck), vert));
 }
-function crateSprite() {   // plank box with a braced front
+function crateSlab() {   // plank box with a braced front
   if (artCache.crate) return artCache.crate; const b = new Block(12, 12), W = [158, 118, 72], E = [128, 92, 54];
   b.set(0, 0, 12, 12, 8, (x, y) => x < 2 || x > 9 || y < 1 || y > 10 ? (x + y) % 11 === 0 ? [186, 170, 130] : E : vary(W, y % 3 === 0 ? 0.68 : 0.94 + hash2(y / 3 | 0, 4) * 0.2), (x, k) => x < 2 || x > 9 || k < 1 || k > 6 ? E : Math.abs((x - 2) * 0.8 - (6 - k)) < 0.8 ? vary(E, 1.12) : vary(W, k % 3 === 0 ? 0.6 : 0.9));
-  return (artCache.crate = b.render());
+  return (artCache.crate = b.slab());
 }
 let terrain, overview, minimap, curMap = null, mapKey = 'meadow';
 const MMW = 110, MMH = Math.round(110 * WH / WW);
 function makeDestructible(x, y, kind, vert, ci) {
   const w = kind === 'car' ? (vert ? 11 : 22) : 12, h = kind === 'car' ? (vert ? 22 : 11) : 12, poly = rectPoly(x, y, w, h);
   const o = Object.assign({ x, y, w, h, kind, alive: true, poly }, polyInfo(poly));
-  if (kind === 'car') { o.spr = carSprite(vert, ci, false); o.wreck = carSprite(vert, ci, true); } else o.spr = crateSprite();
+  if (kind === 'car') { o.spr = carSlab(vert, ci, false); o.wreck = carSlab(vert, ci, true); } else o.spr = crateSlab();
   return o;
 }
 
@@ -1265,24 +1350,21 @@ function reachCell(c) {
   }
   return c;
 }
-// ---- 2.5D: every solid becomes a "prop": its top texture lifted by its height, with a shaded front face below.
-// The camera never rotates, so height is just a straight offset up the screen; props and tanks are drawn sorted by their base line.
-// ---- 2.5D: every solid becomes a "prop": a sprite lifted by its height. The camera never rotates, so height is just a straight
-// offset up the screen; props and tanks are drawn sorted by their base line.
+// ---- 2.5D: every solid becomes a "prop": a stack of layers drawn in perspective by drawSlab(), sorted with the tanks by base line.
 let props = [];
-function addProp(spr, cx, cy, base) { const H = spr.Z || 0; props.push({ x: cx - spr.ax, y: cy - spr.ay + H, w: spr.width, h: spr.height - H, H, base, spr }); }
+function addProp(spr, x, y, base) { props.push({ x, y, w: spr.w, h: spr.h, base, spr }); }   // x, y: north-west corner on the ground
 function buildProps(m) {
   props = []; const st = m.style;
   const walls = solids.filter(s => s.art && s.art[0] === 'wall').map(s => s.art);
   for (const s of solids) {
     const [kind, x, y, w, h, sd] = s.art;
-    if (kind === 'rock') { addProp(rockSprite(w, h, st, s.H), x, y, y + w * 0.88); continue; }
-    if (kind === 'tower') { addProp(towerSprite(w, sd, h, s.H), x, y, y + w * 0.9); continue; }
+    if (kind === 'rock') { const S = rockSlab(w, h, st, s.H); addProp(S, x - S.w / 2, y - S.h / 2, y + w * 0.88); continue; }
+    if (kind === 'tower') { const S = towerSlab(w, sd, h, s.H); addProp(S, x - S.w / 2, y - S.h / 2, y + w * 0.9); continue; }
     const b = kind === 'statue' ? statueBlock(x, y, w, h, s.H) : kind === 'building' ? (st === 'city' ? cityBlock(x, y, w, h, s.H, typeof sd === 'number' ? sd : hash2(x, y)) : st === 'winter' ? cabinBlock(x, y, w, h, s.H) : st === 'factory' ? (sd === 'container' ? containerBlock(x, y, w, h, s.H, hash2(x, y)) : machineBlock(x, y, w, h, s.H, hash2(y, x))) : ruinBlock(x, y, w, h, s.H))
       : st === 'factory' ? brickHall(x, y, w, h, s.H) : st === 'city' && m.walls.includes(s.src) ? barrierBlock(x, y, w, h, s.H) : stoneWall(x, y, w, h, s.H, st);
     const near = walls.filter(q => q !== s.art && q[1] <= x + w && q[1] + q[3] >= x && q[2] <= y + h && q[2] + q[4] >= y);
-    const cv = b.render(kind === 'wall' && near.length ? (i, j) => near.some(q => x + i >= q[1] && x + i < q[1] + q[3] && y + j >= q[2] && y + j < q[2] + q[4]) : null);
-    addProp(cv, x + (w >> 1), y + (h >> 1), y + h);
+    const S = b.slab(kind === 'wall' && near.length ? (i, j) => near.some(q => x + i >= q[1] && x + i < q[1] + q[3] && y + j >= q[2] && y + j < q[2] + q[4]) : null, b);
+    addProp(S, x, y, y + h);
   }
   props.sort((a, b) => a.base - b.base);
 }
@@ -1302,23 +1384,24 @@ function buildWorld(key) {
   terrain = genTerrain(m);
   const bt = 8, st = m.style, fact = st === 'factory', ngon = (cx, cy, r, n) => Array.from({ length: n }, (_, i) => ({ x: cx + Math.cos(i / n * TAU) * r, y: cy + Math.sin(i / n * TAU) * r }));
   const box = (b, H, kind) => addSolid(rectPoly(b[0], b[1], b[2], b[3]), 'wall', H, [kind, b[0], b[1], b[2], b[3], b[4]], b);
-  for (const b of [[0, 0, WW, bt], [0, WH - bt, WW, bt], [0, 0, bt, WH], [WW - bt, 0, bt, WH]]) box(b, fact ? 12 : 9, 'wall');
-  for (const b of m.walls) box(b, fact ? 12 : st === 'city' ? 6 : 7, 'wall');
-  if (m.statue) box(m.statue, 10, 'statue');
-  for (const b of m.buildings) box(b, st === 'city' ? 16 + Math.round((typeof b[4] === 'number' ? b[4] : hash2(b[0], b[1])) * 14) : st === 'winter' ? 12 : fact ? (b[4] === 'container' ? 10 : 8) : 11, 'building');
+  for (const b of [[0, 0, WW, bt], [0, WH - bt, WW, bt], [0, 0, bt, WH], [WW - bt, 0, bt, WH]]) box(b, fact ? 16 : 11, 'wall');
+  for (const b of m.walls) box(b, fact ? 16 : st === 'city' ? 8 : 10, 'wall');
+  if (m.statue) box(m.statue, 14, 'statue');
+  for (const b of m.buildings) box(b, st === 'city' ? 18 + Math.round((typeof b[4] === 'number' ? b[4] : hash2(b[0], b[1])) * 16) : st === 'winter' ? 16 : fact ? (b[4] === 'container' ? 13 : 11) : 16, 'building');
   m.rocks.forEach(([x, y, r, kind], i) => {
-    if (fact) { const k = kind || 'scrap'; addSolid(ngon(x, y, r * 0.9, k === 'scrap' ? 8 : 12), k, k === 'chimney' ? 38 : k === 'silo' ? 26 : 5, ['tower', x, y, r, i + 1, k]); }
-    else addSolid(ngon(x, y, r * 0.88, 8), 'rock', clamp(Math.round(r * 0.45), 5, 11), ['rock', x, y, r, i + 1]);
+    if (fact) { const k = kind || 'scrap'; addSolid(ngon(x, y, r * 0.9, k === 'scrap' ? 8 : 12), k, k === 'chimney' ? 46 : k === 'silo' ? 32 : 7, ['tower', x, y, r, i + 1, k]); }
+    else addSolid(ngon(x, y, r * 0.88, 8), 'rock', clamp(Math.round(r * 0.6), 6, 15), ['rock', x, y, r, i + 1]);
   });
   buildProps(m);
   for (const [x, y] of m.crates) crates.push(makeDestructible(x, y, 'crate'));
   m.cars.forEach(([x, y, v], i) => crates.push(makeDestructible(x, y, 'car', v === 1, i)));
-  m.bushes.forEach(([x, y, r], i) => bushes.push({ x, y, r, cv: treeSprite(r, i + m.seed, st) }));
+  m.bushes.forEach(([x, y, r], i) => bushes.push({ x, y, r, spr: treeSlab(r, i + m.seed, st) }));
+  for (const b of bushes) { b.w = b.spr.w; b.h = b.spr.h; }
   bakeShadows();
   minimap = mk(MMW, MMH);
   const mg = minimap.getContext('2d'); mg.imageSmoothingEnabled = true;
   overview = overview || mk(WW / 2, WH / 2); const og = overview.getContext('2d'); og.setTransform(0.5, 0, 0, 0.5, 0, 0); og.drawImage(terrain, 0, 0);   // half-size picture of the whole map
-  for (const p of props) og.drawImage(p.spr, p.x, p.y - p.H); for (const b of bushes) og.drawImage(b.cv, b.x - b.cv.ax, b.y - b.cv.ay);
+  VK = 0; for (const p of props) drawSlab(og, p.spr, p.x, p.y); for (const b of bushes) drawSlab(og, b.spr, b.x - b.w / 2, b.y - b.h / 2);
   mg.drawImage(overview, 0, 0, MMW, MMH);
   mg.fillStyle = st === 'winter' ? '#1e3a2a' : '#2a4a22'; for (const b of bushes) mg.fillRect(Math.round(b.x / WW * MMW) - 1, Math.round(b.y / WH * MMH) - 1, 3, 3);
   buildNav(); buildReach();
@@ -2723,7 +2806,7 @@ function fxSmoke(x, y, n, col, spd, life, size, grow, a = 0.8) {
 }
 function fxMuzzle(x, y, a, cal) {
   if (!NET.muteFx) netEv(['m', r1(x), r1(y), r2(a), cal]);
-  y -= SHELL_Z;   // the gun sits above the ground
+  x = liftX(x, SHELL_Z); y = liftY(y, SHELL_Z);   // the gun sits above the ground
   addP({ x, y, vx: 0, vy: 0, life: 0.06, size: Math.round(cal / 18) + 3, col: '#fffbe0', a: 1 });
   for (let i = 0; i < 6 + cal / 15; i++) { const s = rand(40, 160), aa = a + rand(-0.35, 0.35); addP({ x, y, vx: Math.cos(aa) * s, vy: Math.sin(aa) * s, life: rand(0.06, 0.14), size: rand(1, 3) | 0, drag: 8, cols: FIRE }); }
   for (let i = 0; i < 5 + cal / 12; i++) {
@@ -3598,7 +3681,7 @@ function update(dt) {
       if (Math.random() < dt * 3) addP({ x: fx, y: fy, vx: rand(-15, 15), vy: rand(-40, -20), life: rand(1, 2), size: 1, drag: 0.6, col: '#ffb040', a: 1 });
     }
     for (const r of curMap.rocks) if (r[3] === 'chimney' && near(r[0], r[1]) && Math.random() < dt * 7)
-      addP({ x: r[0] + rand(-4, 4), y: r[1] - 32 + rand(-4, 4), vx: rand(6, 14), vy: rand(-14, -6), life: rand(2.2, 3.4), size: 3, grow: 12, drag: 0.3, col: '#2a2624', a: 0.5 });
+      addP({ x: liftX(r[0], 38) + rand(-4, 4), y: liftY(r[1], 38) + rand(-4, 4), vx: rand(6, 14), vy: rand(-14, -6), life: rand(2.2, 3.4), size: 3, grow: 12, drag: 0.3, col: '#2a2624', a: 0.5 });
   }
   if (!G) for (const kt of kits) {
     if (!kt.active) { kt.t -= dt; if (kt.t <= 0 && !humans().some(h => Math.hypot(h.x - kt.x, h.y - kt.y) < 90)) kt.active = true; continue; }
@@ -3653,16 +3736,22 @@ function blit(g, img) {
 function showEnemy(e) { return e.vis || e.dead || state === 'garage' || mode !== 'combat'; }
 const SHELL_Z = 6;
 let ghostCv = null;   // shells are drawn at roughly barrel height
-function supplyBox(g, type, x, y, col) {   // small wooden or steel case, marked on the lid; blinking corner marks make it easy to spot
+function seeThrough(g, x, y, a, fn) {   // draws something as one half-transparent picture
+  const S = 176, X = Math.round(x), Y = Math.round(y); if (!ghostCv) ghostCv = mk(S, S); const c = ghostCv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, S, S);
+  c.translate(S / 2 - X, 105 - Y); fn(c); g.globalAlpha = a; g.drawImage(ghostCv, X - S / 2, Y - 105); g.globalAlpha = 1;
+}
+function supplyBox(g, type, x, y) {   // small wooden or steel case, marked on the lid; blinking corner marks make it easy to spot
   let s = artCache['box_' + type];
   if (!s) {
-    const b = new Block(15, 11), kit = type === 'kit', C = kit ? [226, 226, 214] : [92, 98, 74], M = kit ? [196, 44, 38] : rgbOf(col), ic = PU_ICONS[type];
+    const b = new Block(15, 11), kit = type === 'kit', C = kit ? [226, 226, 214] : [92, 98, 74], M = kit ? [196, 44, 38] : rgbOf(PU[type].col), ic = PU_ICONS[type];
     b.set(0, 0, 15, 11, 7, (i, j) => { const u = i - 4, v = j - 2; if (kit ? (Math.abs(i - 7) < 2 && j > 1 && j < 9) || (Math.abs(j - 5) < 2 && i > 3 && i < 11) : u >= 0 && v >= 0 && u < 7 && v < 7 && ic[v][u] === '#') return M; return i === 0 || i === 14 || j === 0 || j === 10 ? vary(C, 0.8) : C; },
       (i, k) => k === 4 ? vary(C, 0.5) : i === 3 || i === 11 ? [172, 162, 128] : kit ? C : k === 2 && i > 4 && i < 10 ? M : C);
-    s = artCache['box_' + type] = b.render();
+    s = artCache['box_' + type] = b.slab();
   }
-  g.fillStyle = 'rgba(8,10,18,0.36)'; sunShadow(g, x, y, 0, -7, 7.5, -5, 5.5, 6); g.drawImage(s, x - s.ax, y - s.ay);
-  const r = 10 + (Math.floor(time * 2.5) & 1); g.fillStyle = col;
+  g.fillStyle = 'rgba(8,10,18,0.36)'; sunShadow(g, x, y, 0, -7, 7.5, -5, 5.5, 6); drawSlab(g, s, x - 7, y - 5);
+}
+function supplyMarks(g, type, x, y) {
+  const r = 10 + (Math.floor(time * 2.5) & 1); g.fillStyle = type === 'kit' ? '#8cff7a' : PU[type].col;
   for (const a of [-1, 1]) for (const c of [-1, 1]) { g.fillRect(x + a * r - (a > 0 ? 2 : 0), y - 3 + c * r, 3, 1); g.fillRect(x + a * r, y - 3 + c * r - (c > 0 ? 2 : 0), 1, 3); }
 }
 function drawWorld() {
@@ -3685,36 +3774,35 @@ function drawWorld() {
   for (const cr of crates) {
     if (!inView(cr.x, cr.y, 26)) continue;
     if (cr.alive) { g.fillStyle = 'rgba(8,10,18,0.34)'; sunShadow(g, cr.x, cr.y, 0, 0.5, cr.w - 0.5, 0.5, cr.h - 0.5, cr.kind === 'car' ? 5 : 7); }
-    else if (cr.wreck) g.drawImage(cr.wreck, cr.x + (cr.w >> 1) - cr.wreck.ax, cr.y + (cr.h >> 1) - cr.wreck.ay);
-  }
-  for (const kt of kits) {
-    if (!kt.active || !inView(kt.x, kt.y, 16)) continue;
-    supplyBox(g, 'kit', Math.round(kt.x), Math.round(kt.y), '#8cff7a');
-  }
-  for (const pu of powerups) {
-    if (!pu.active || !inView(pu.x, pu.y, 16)) continue;
-    supplyBox(g, pu.type, Math.round(pu.x), Math.round(pu.y), PU[pu.type].col);
+    else if (cr.wreck) drawSlab(g, cr.wreck, cr.x, cr.y);
   }
   // depth-sorted pass: props, crates and tanks by the y of their base line
   const draw = [];
-  for (const pr of props) if (pr.x < camX + WVW && pr.x + pr.w > camX && pr.y - pr.H < camY + WVH && pr.y + pr.h > camY) draw.push({ y: pr.base, p: pr });
+  const boxes = []; for (const k of kits) if (k.active && inView(k.x, k.y, 20)) boxes.push(['kit', Math.round(k.x), Math.round(k.y)]); for (const k of powerups) if (k.active && inView(k.x, k.y, 20)) boxes.push([k.type, Math.round(k.x), Math.round(k.y)]);
+  for (const k of boxes) draw.push({ y: k[2] + 6, k });
+  const seen = o => { const [a, b, c, d] = slabBox(o, 2); return a < camX + WVW && c > camX && b < camY + WVH && d > camY; }, shown = props.filter(seen);
+  for (const pr of shown) draw.push({ y: pr.base, p: pr });
+  for (const b of bushes) if (inView(b.x, b.y, b.r * 3 + 12)) draw.push({ y: b.y + b.r, b });   // a tank inside the foliage is drawn first
   for (const cr of crates) if (cr.alive && inView(cr.x, cr.y, 30)) draw.push({ y: cr.y + cr.h, cr });
   for (const e of enemies) if (showEnemy(e) && inView(e.x, e.y, 50)) draw.push({ y: e.y + 3, t: e });
   if (state !== 'garage') { for (const a of allies) if (inView(a.x, a.y, 50)) draw.push({ y: a.y + 3, t: a, f: 1 }); if (peer && inView(peer.x, peer.y, 50)) draw.push({ y: peer.y + 3, t: peer, f: 1 }); }
   if (state !== 'garage' && player) draw.push({ y: player.y + 3, t: player, f: 1 });
-  draw.sort((a, b) => a.y - b.y);
+  const far = d => { const o = d.p || d.t || d.cr || d.b; return !o ? 0 : Math.abs(o.x + (d.p || d.cr ? o.w / 2 : 0) - VCX); };
+  draw.sort((a, b) => a.y - b.y || far(b) - far(a));
   for (const d of draw) {
-    if (d.p) g.drawImage(d.p.spr, d.p.x, d.p.y - d.p.H);
-    else if (d.cr) g.drawImage(d.cr.spr, d.cr.x + (d.cr.w >> 1) - d.cr.spr.ax, d.cr.y + (d.cr.h >> 1) - d.cr.spr.ay);
+    if (d.p) drawSlab(g, d.p.spr, d.p.x, d.p.y);
+    else if (d.cr) drawSlab(g, d.cr.spr, d.cr.x, d.cr.y);
+    else if (d.k) supplyBox(g, ...d.k);
+    else if (d.b) {
+      const b = d.b, draw1 = c => drawSlab(c, b.spr, b.x - b.w / 2, b.y - b.h / 2);
+      if (state !== 'garage' && player && Math.hypot(player.x - b.x, player.y - b.y) < b.r * 0.95) seeThrough(g, b.x, b.y, 0.45, draw1); else draw1(g);
+    }
     else if (d.f) drawFriend(g, d.t); else drawTank(g, d.t);
   }
-  if (state !== 'garage' && player && !player.dead) {   // see-through ghost when a building stands in front of the player
-    const r = Math.max(player.c.L, player.c.W) / 2 + 2, top = player.y - r - tankTop(player), bot = player.y + r;
-    if (props.some(pr => pr.base > player.y + 3 && pr.x < player.x + r && pr.x + pr.w > player.x - r && pr.y - pr.H < bot && pr.y + pr.h > top)) {
-      const S = 96; if (!ghostCv) ghostCv = mk(S, S); const gg = ghostCv.getContext('2d'); gg.setTransform(1, 0, 0, 1, 0, 0); gg.clearRect(0, 0, S, S);
-      gg.translate(S / 2 - Math.round(player.x), S * 0.6 - Math.round(player.y)); drawTank(gg, player);
-      g.globalAlpha = 0.4; g.drawImage(ghostCv, Math.round(player.x) - S / 2, Math.round(player.y) - S * 0.6); g.globalAlpha = 1;
-    }
+  for (const k of boxes) supplyMarks(g, ...k);   // never hidden
+  for (const d of draw) if (d.t && !d.t.dead && state !== 'garage') {   // tanks you may see but that stand behind something tall show through it
+    const t = d.t, r = Math.min(t.c.L, t.c.W) / 2, X = liftX(t.x, 5), Y = liftY(t.y, 5);
+    if (shown.some(p => p.base > d.y && (slabHides(p, X, Y) || slabHides(p, X - r, Y) || slabHides(p, X + r, Y)))) seeThrough(g, t.x, t.y, 0.45, c => drawTank(c, t));
   }
   for (const e of enemies) if (e.c.boss && !e.dead && e.windT > 0 && showEnemy(e)) {
     const pv = pivotOf(e), ga = e.angle + e.turret, locked = e.windT < 0.35, h = castRay(pv.x, pv.y, Math.cos(ga), Math.sin(ga), 600, e, null), L = h ? h.t : 600;
@@ -3727,7 +3815,7 @@ function drawWorld() {
     const u = Math.min(1, L.t / L.T), x = Math.round(lerp(L.x0, L.x1, u)), y = Math.round(lerp(L.y0, L.y1, u)), hgt = Math.round(L.h * 4 * u * (1 - u));
     if (L.owner === player) pxCircle(g, L.x1, L.y1, L.R, `rgba(255,150,60,${0.25 + 0.35 * u})`);
     g.fillStyle = 'rgba(0,0,0,0.35)'; g.fillRect(x - 1, y, 3, 2);
-    g.fillStyle = '#2a2620'; g.fillRect(x - 1, y - hgt - 1, 3, 3); g.fillStyle = '#ffc070'; g.fillRect(x, y - hgt - 1, 1, 1);
+    const X = Math.round(liftX(x, hgt)), Y = Math.round(liftY(y, hgt)); g.fillStyle = '#2a2620'; g.fillRect(X - 1, Y - 1, 3, 3); g.fillStyle = '#ffc070'; g.fillRect(X, Y - 1, 1, 1);
   }
   for (const e of enemies) if (e.stunT > 0 && !e.dead && showEnemy(e)) {
     const top = e.y - Math.max(e.c.L, e.c.W) / 2 - 4;
@@ -3738,13 +3826,8 @@ function drawWorld() {
     if (!inView(f.x, f.y, 40)) continue;
     const m = tankModel(f.c, f.pal, 1), s = modelSprite(m, 'tur', f.rot, 1, 0), a = f.c.turret.w / 2, b = f.c.turret.h / 2, z = Math.round(f.z * 0.7);
     g.fillStyle = 'rgba(8,10,18,0.34)'; sunShadow(g, f.x + z * SHX, f.y + z * SHY, f.rot, -a, a, -b, b, m.tur.top);
-    g.drawImage(s, Math.round(f.x) - s.ax, Math.round(f.y) - z - s.ay);
-    if (m.bar) { const u = modelSprite(m, 'bar', f.rot, 1, 0); g.drawImage(u, Math.round(f.x + Math.cos(f.rot) * m.bar.mid) - u.ax, Math.round(f.y + Math.sin(f.rot) * m.bar.mid) - z - u.ay); }
-  }
-  for (const b of bushes) {
-    if (!inView(b.x, b.y, b.r * 2 + 12)) continue;
-    const inside = state !== 'garage' && player && Math.hypot(player.x - b.x, player.y - b.y) < b.r * 0.95;
-    g.globalAlpha = inside ? 0.45 : 1; g.drawImage(b.cv, Math.round(b.x) - b.cv.ax, Math.round(b.y) - b.cv.ay);
+    const X = liftX(f.x, z), Y = liftY(f.y, z); g.drawImage(s, Math.round(X) - s.ax, Math.round(Y) - s.ay);
+    if (m.bar) { const u = modelSprite(m, 'bar', f.rot, 1, 0); g.drawImage(u, Math.round(X + Math.cos(f.rot) * m.bar.mid) - u.ax, Math.round(Y + Math.sin(f.rot) * m.bar.mid) - u.ay); }
   }
   g.globalAlpha = 1;
   if (curMap.style === 'factory') {
@@ -3767,12 +3850,13 @@ function drawWorld() {
   for (const sh of shells) {
     if (sh.flame || (sh.am && sh.am.flame)) continue;   // flame puffs are drawn as particles
     const sp = Math.hypot(sh.vx, sh.vy), dx = sh.vx / sp, dy = sh.vy / sp, len = Math.min(sh.dist, sh.ric ? 8 : 16) | 0, col = sh.am.col;
+    const X = liftX(sh.x, SHELL_Z), Y = liftY(sh.y, SHELL_Z);
     for (let i = 0; i < len; i++) {
       g.globalAlpha = 1 - i / len; g.fillStyle = i < 2 ? col[0] : i < 6 ? col[1] : col[2];
-      g.fillRect(Math.round(sh.x - dx * i), Math.round(sh.y - dy * i) - SHELL_Z, 1, 1);
+      g.fillRect(Math.round(X - dx * i), Math.round(Y - dy * i), 1, 1);
     }
     g.globalAlpha = 1; g.fillStyle = col[0];
-    if (sh.cal > 100) g.fillRect(Math.round(sh.x) - 1, Math.round(sh.y) - 1 - SHELL_Z, 2, 2); else g.fillRect(Math.round(sh.x), Math.round(sh.y) - SHELL_Z, 1, 1);
+    if (sh.cal > 100) g.fillRect(Math.round(X) - 1, Math.round(Y) - 1, 2, 2); else g.fillRect(Math.round(X), Math.round(Y), 1, 1);
   }
   for (const p of parts) {
     if (!inView(p.x, p.y, 20)) continue;
@@ -4477,7 +4561,7 @@ function render() {
   const sx = shake > 0.1 ? Math.round((Math.random() * 2 - 1) * shake) : 0, sy = shake > 0.1 ? Math.round((Math.random() * 2 - 1) * shake) : 0;
   camX = (WVW >= WW ? Math.round((WW - WVW) / 2) : Math.round(clamp(cam.x - WVW / 2, 0, WW - WVW))) + sx;
   camY = (WVH >= WH ? Math.round((WH - WVH) / 2) : Math.round(clamp(cam.y - WVH / 2, 0, WH - WVH))) + sy;
-  drawWorld();
+  setView(camX + WVW / 2, camY + WVH / 2); drawWorld();
   ctx.clearRect(0, 0, VW, VH);
   drawWorldOverlay();
   if (state !== 'garage') { drawHUD(); if (state === 'play') { if (!upMenu && !dbg.open && !pauseOpen && !quitAsk) drawReticle(); else drawCursor(); } }
@@ -5006,7 +5090,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__game = { gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get story() { return story; }, get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, toggleMode, nextStage, addScore, get playMode() { return playMode; }, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
+window.__game = { gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get story() { return story; }, get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, toggleMode, nextStage, addScore, get playMode() { return playMode; }, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
   get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, BOSSES, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, get solidLayer() { return solidLayer; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, NAV, get visPoly() { return visPoly; }, showEnemy };
 }
 // installable app + offline play when hosted over https (GitHub Pages); ignored everywhere else

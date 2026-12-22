@@ -1,5 +1,13 @@
 # Changelog
 
+## v17.0: real perspective
+- The camera is now a point above the middle of the screen. Buildings, walls, trees, rocks, chimneys, cars, crates, supply boxes and tanks lean away from it, and their left or right walls come into view as you drive past.
+- Every building has painted side walls (windows, brick, logs, corrugated steel), not only a front.
+- Walls, ruins, cabins, rocks, chimneys and silos are taller, so the depth is easy to see.
+- Any tank you can see shows through a building that stands in front of it (before: only your own tank). Supply box markers are never hidden.
+- Trees are sorted with everything else, so a house in front of a tree covers it.
+- Looks only: collision, map layouts, roads, ice and pathfinding are identical to v16.0.
+
 ## v16.0: graphics overhaul
 - One sun lights everything: ground, tanks, buildings, rocks and trees share the same light and shadow direction.
 - Tanks are small 3D models, lit and turned into pixel sprites for 96 headings, so they stay sharp while turning. Road wheels, tread links, sloped armour, hatches, grilles, fuel drums and tools are real shapes. All four bosses are remodelled.

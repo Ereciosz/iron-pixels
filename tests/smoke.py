@@ -104,6 +104,15 @@ with sync_playwright() as pw:
       const x = G.gfx(); return { bad, props: x.props === x.solids, cache: x.sprites <= x.max }; }""")
     check('tank models render at every heading', not r['bad'], '; '.join(r['bad'][:4]))
     check('every solid has a sprite, sprite cache is capped', r['props'] and r['cache'])
+    r = pg.evaluate(f"""() => {{ const G = {G}; G.buildWorld('city'); const p = G.props().reduce((a, b) => b.spr.Z > a.spr.Z ? b : a), S = 400, cv = document.createElement('canvas'); cv.width = cv.height = S; const g = cv.getContext('2d');
+      const cx = p.x + p.w / 2, cy = p.y + p.h / 2, shot = (dx, dy) => {{ G.viewAt(cx + dx, cy + dy); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, S, S); g.translate(S / 2 - Math.round(cx), S / 2 - Math.round(cy)); G.drawSlab(g, p.spr, p.x, p.y);
+        const d = g.getImageData(0, 0, S, S).data; let x0 = S, x1 = -1, y0 = S, y1 = -1, holes = 0; for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) if (d[(y * S + x) * 4 + 3]) {{ x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); }}
+        for (let y = y0 + 1; y < y1; y++) {{ let a = -1, b = -1, n = 0; for (let x = 0; x < S; x++) if (d[(y * S + x) * 4 + 3]) {{ if (a < 0) a = x; b = x; n++; }} if (a >= 0) holes += b - a + 1 - n; }}
+        return {{ l: S / 2 - p.w / 2 - x0, r: x1 + 1 - S / 2 - p.w / 2, t: S / 2 - p.h / 2 - y0, b: y1 + 1 - S / 2 - p.h / 2, holes }}; }};
+      return {{ Z: p.spr.Z, mid: shot(0, 0), east: shot(-250, 0), west: shot(250, 0), north: shot(0, 120), south: shot(0, -120) }}; }}""")
+    lean = r['Z'] * 0.4
+    check('buildings lean away from the screen centre', r['east']['r'] > lean and r['east']['l'] < 1 and r['west']['l'] > lean and r['west']['r'] < 1 and r['north']['t'] > r['mid']['t'] > r['south']['t'] > 3, str(r))
+    check('no gaps between building layers', all(r[k]['holes'] == 0 for k in ('mid', 'east', 'west', 'north', 'south')), str(r))
 
     # phone layout
     ph = b.new_context(viewport={'width': 851, 'height': 393}, device_scale_factor=2.75, is_mobile=True, has_touch=True).new_page()

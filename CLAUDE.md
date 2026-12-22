@@ -16,9 +16,10 @@ The script has a table of contents at the top. Its 27 sections cover:
 
 Key facts:
 - **Two stacked canvases:** `#w` (world, `WPX` pixel scale) and `#c` (UI, `UIPX`). Both are sized in device pixels / DPR, and the GPU does the scaling. Do not go back to compositing into one big canvas: that stuttered on high-DPI phones.
-- **2.5D look:** the camera never rotates, so height is a plain upward offset. Physics stays 2D. `drawWorld` draws props, crates and tanks sorted by base y. One sun (`SUN`, `SHX`/`SHY`) lights everything; use `sunShadow()`/`castHull()` for shadows.
-  - **`Field` + `renderField()`:** height-map models seen at any angle. Tanks (`hullModel`, `turretModel`, `barrelModel`, boss variants), rocks, trees, towers and cars. Tank sprites are cached per heading in `spriteLRU`; `gfxT` limits new sprites per frame.
-  - **`Block`:** integer height maps seen from the front, for walls, buildings, crates and supply boxes. `buildProps()` picks the painter from `solid.art`.
+- **2.5D look:** the camera is a point above the screen centre (`setView()`: `VCX`, `VCY`, `VK`). A point `z` px above the ground is drawn at `liftX(x, z)`, `liftY(y, z)`: use these for anything that is not on the ground. Physics stays 2D. `drawWorld` draws props, crates, trees, supply boxes and tanks sorted by base y. One sun (`SUN`, `SHX`/`SHY`) lights everything; use `sunShadow()`/`castHull()` for shadows.
+  - **`Field`:** float height-map models. Tanks (`hullModel`, `turretModel`, `barrelModel`, boss variants) go through `renderField()` at any heading and sideways lean, cached in `spriteLRU`; `gfxT` limits new sprites per frame. Rocks, trees, towers and cars go through `fieldSlab()`.
+  - **`Block`:** integer height maps for walls, buildings, crates and supply boxes. A face function paints the south wall, its `.side` paints the east and west walls. `buildProps()` picks the painter from `solid.art`.
+  - **Slabs:** `Block.slab()` and `fieldSlab()` cut a model into one-pixel layers in one atlas canvas; `drawSlab()` stacks them in perspective. City houses set `b.base` (solid height, drawn as flat walls) and `b.parts` (small layers for roof fittings) to save draw calls.
   - `genTerrain()` writes colour plus a height map, then lights it. `ROADM` and `ICE` affect gameplay: do not change them for looks.
 - **`CLASSES`** holds the shared stats. **`PLAYER_TUNE` + `playerBase()`** add player-only tweaks (heavy-tank buff). Enemy-only vehicles: `CLASSES.spg` and `CLASSES.recon`.
 - **Per-class ammo** is in `CLASSES.<k>.ammo`, and `AM(t, i)` looks it up. Limited shells use `max`, counted in `t.ammoLeft`.
