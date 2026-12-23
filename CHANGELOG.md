@@ -1,5 +1,12 @@
 # Changelog
 
+## v18.2
+- Heavy tank (IS-2): longer hull with a real engine deck, and the turret sits further forward. The hitbox grows with it (37 instead of 30 long). Your heavy wingman gets the same hull; the enemy Tiger is unchanged.
+- Black Mire: tanks can wade through the river and the ponds at about 28% speed with slow turns. Enemies do it too, but take a bridge when one is near. The oasis in the desert still blocks tanks.
+- Fog of war: sight fades out over the last quarter of the range, and the edges behind walls are soft. What you can spot has not changed.
+- Story: the garage shows the route through all 6 maps and the stage you will continue from; old "4 maps" texts are fixed.
+- README: new screenshots, corrected list of special shells and skills.
+
 ## v18.1: cleanup and speed
 - Maps load 13 to 37% faster (terrain noise is computed row by row).
 - New tank sprites cost 32 to 53% less to draw, the fog-of-war outline 36% less. So tanks turn more smoothly in big fights.

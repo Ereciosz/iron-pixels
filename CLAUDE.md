@@ -26,7 +26,8 @@ Key facts:
 - **Skills:** `SKILLS`, `skillOf()`, `activateSkill()`, `updateSkill()`.
 - **Bosses:** `BOSSES` per map, `updateBoss()`, burst tuning in `BOSS_BURST`.
 - **View range:** always ask `viewOf(t)` (class view range x map mist x sandstorm), never `t.c.view`. Spotting, fog of war, minimap circle and AI use it.
-- **Ground and water:** 4 px masks `ROADM`, `ICE`, `SOFT` (`softMul(t)` slows by weight, tuned in `curMap.soft`). Deep water is a distance field: `waterAt(x, y)` < 0 is water. It blocks tanks (`waterPush()`, `NAV`), not shells or sight. Maps define `river`, `ponds` and `fords`; roads become bridges by themselves. `ANAV` is the amphibious boss's grid, `DEEP` its diving spots.
+- **Fog of war:** two multiply maps at 1/4 size, `exCv` (explored) and `fogCv` (current view); `paintSight()` draws the soft edge.
+- **Ground and water:** 4 px masks `ROADM`, `ICE`, `SOFT` (`softMul(t)` slows by weight, tuned in `curMap.soft`). Deep water is a distance field: `waterAt(x, y)` < 0 is water. Maps with `wade: true` (swamp) let tanks crawl through it (`t.wade` 0..1, `WADE_SPEED`), elsewhere it blocks them (`waterPush()`). Never shells or sight. Maps define `river`, `ponds` and `fords`; roads become bridges by themselves. Grids: `NAV` = where tanks can drive, `DRY` = the same without water (default for `walkable()`/`nearestFree()`, so spawns and AI goals stay dry), `WADE` = costly water cells in `findPath()`. `ANAV` is the amphibious boss's grid, `DEEP` its diving spots.
 - **Co-op is frozen:** switched off with `COOP_MENU`. The owner dropped it: do not update its code (section 27, `netEv()`, `NET` checks) for new features until told to enable it again.
 - **`window.__game`** exposes internals for the tests. Keep the names the tests use.
 

@@ -156,7 +156,7 @@ function applyZoom() {
   WVW = Math.ceil(CW / WPX); WVH = Math.ceil(CH / WPX);
   wcv.width = WVW; wcv.height = WVH; wctx.imageSmoothingEnabled = false;
   wcv.style.width = (WVW * WPX / DPR) + 'px'; wcv.style.height = (WVH * WPX / DPR) + 'px';
-  fogCv.width = WVW; fogCv.height = WVH;
+  fogCv.width = Math.ceil(WVW / 4) + 2; fogCv.height = Math.ceil(WVH / 4) + 2;
 }
 function resize() {
   // render at device pixels; UI SIZE picks how many virtual UI pixels fit on screen (S = more room, L = bigger text)
@@ -236,7 +236,7 @@ const ELITES = [
 ];
 const ELITE_CHANCE = 0.2, eliteOf = k => ELITES.find(x => x.k === k);
 // human players' tanks get these on top of the shared class (enemy heavies keep the base stats)
-const PLAYER_TUNE = { heavy: { maxSpeed: 42, maxRev: 16, accel: 50, hullTurn: 0.85, traverse: 1.25, hp: 2300, reload: 5.8, view: 294 } };
+const PLAYER_TUNE = { heavy: { maxSpeed: 42, maxRev: 16, accel: 50, hullTurn: 0.85, traverse: 1.25, hp: 2300, reload: 5.8, view: 294, L: 37, turret: { w: 16, h: 16, off: 3 } } };   // IS-2: longer than the Tiger, turret well forward
 function playerBase(k) { const b = CLASSES[k]; return Object.assign({}, b, { armor: Object.assign({}, b.armor) }, PLAYER_TUNE[k] || {}); }
 // limited special shells (CANISTER, HESH): counted per life; repair kits give 2 back
 function initAmmo(t) { t.ammoLeft = (t.c.ammo || AMMO).map(a => a.max || Infinity); }
@@ -431,13 +431,15 @@ function hullModel(c, pal, S) {
     for (const s of [-1, 1]) { f.drum(-12, -7.7, s * 6.3, 1.3, 6.3, mulC(B, 1.22)); if (s > 0) f.drum(-7.3, -3, s * 6.3, 1.3, 6.3, mulC(B, 1.22)); }
     f.add(-5.6, -1, -7.6, -5.9, 6, WOOD); f.add(-0.6, 3.6, -7.5, -6.1, 5.8, mulC(B, 0.9)); f.add(0, 4.6, 6.2, 7.4, 5.7, TREAD); for (let x = 0; x < 4.6; x += 1.1) f.tint(x, x + 0.5, 6.2, 7.4, 0.5);
     f.disc(9.4, -5.2, 0.85, 6, LAMPC); f.paint(11.6, 12.1, -3, 3, dk);
-  } else if (k === 'heavy' && !de) {   // IS-2: cast nose, wide fenders, fuel drums on the rear corners
-    deck = 8; runningGear(f, c, { T: 4.8, wheels: evenWheels(6, -9.6, 8.6, 1.5).concat([[13, 3, 1.4], [-13, 3, 1.5], [-5, 4.1, 0.6], [0, 4.1, 0.6], [5, 4.1, 0.6]]), paint: P });
-    f.add(-14.3, 14.4, -8.6, 8.6, (x, y) => { const lim = 8.6 - Math.max(0, x - 6.5) * 0.36; return Math.abs(y) > lim ? 0 : Math.min(8, 8.1 - (x - 7) * 0.5, 8 + (x + 11.6) * 0.9, 8 - (Math.abs(y) - 6) * 0.75); }, P);
-    f.grille(-11, -7, -5, -1.6, 1); f.grille(-11, -7, 1.6, 5, 1); f.disc(-9, 0, 1.3, 8.35, lt); f.tint(-6.6, -6.2, -5.5, 5.5, 0.6);
-    f.add(8.2, 10.2, -1.6, 1.6, x => 8.2 - (x - 7) * 0.42, lt); f.tint(9.5, 9.9, -1, 1, 0.3); f.paint(11.6, 12.1, -3.6, 3.6, dk); for (let y = -3.2; y < 3.4; y += 1.4) f.add(12.6, 13.4, y, y + 0.8, 5.9, TREAD);
-    for (const s of [-1, 1]) { f.drum(-13.4, -8.4, s * 9.4, 1.55, 7, mulC(B, 1.22)); f.drum(-7.9, -2.9, s * 9.4, 1.55, 7, mulC(B, 1.22)); f.add(3, 7.4, s * 9.6 - 1.2, s * 9.6 + 1.2, 6.6, mulC(B, 0.92)); f.tint(5, 5.3, s * 9.6 - 1.2, s * 9.6 + 1.2, 0.5); }
-    f.disc(7.4, -6.6, 1, 8.4, LAMPC); f.add(-1.4, 2, -11, -10.4, 5.8, STEEL); f.add(-1.4, 2, 10.2, 10.8, 5.8, STEEL);
+  } else if (k === 'heavy' && !de) {   // IS-2: cast nose, turret forward, long engine deck, fuel drums over the rear fenders. e: extra length at each end
+    const e = L2 - 15, n = 6; deck = 8; runningGear(f, c, { T: 4.8, wheels: evenWheels(n, -9.8 - e, 8.8 + e, 1.75).concat([[13 + e, 3.1, 1.5], [-13 - e, 3, 1.6], [-7 - e, 4.2, 0.6], [-e, 4.2, 0.6], [6 + e, 4.2, 0.6]]), paint: P });
+    f.add(-14.4 - e, 14.4 + e, -8.6, 8.6, (x, y) => { const u = x - e, r = -x - e, lim = 8.6 - Math.max(0, u - 6.5) * 0.36; return Math.abs(y) > lim ? 0 : Math.min(8, 8.1 - (u - 7) * 0.5, 8 - (r - 11.8) * 0.9, 8 - (Math.abs(y) - 6) * 0.75); }, P);
+    // engine deck: cross seam behind the turret, access hatch, two louvred intakes, rear mesh, exhaust stubs
+    f.tint(-7.2, -6.8, -5.8, 5.8, 0.55); f.disc(-9.4, 0, 1.7, 8.5, lt); f.tint(-9.6, -9.2, -1.2, 1.2, 0.5); f.grille(-15, -8, -5.4, -2.4, 1); f.grille(-15, -8, 2.4, 5.4, 1); f.grille(-14.6, -12, -1.8, 1.8, 0.8); f.tint(-15.6, -15.2, -5.6, 5.6, 0.6);
+    for (const q of [-3, 3]) { f.disc(-13.4 - e, q, 1, 7.6, STEEL); f.disc(-13.4 - e, q, 0.5, 7.7, [20, 18, 16]); }
+    f.add(8.2 + e, 10.2 + e, -1.6, 1.6, x => 8.2 - (x - e - 7) * 0.42, lt); f.tint(9.5 + e, 9.9 + e, -1, 1, 0.3); f.paint(11.6 + e, 12.1 + e, -3.6, 3.6, dk); for (let y = -3.2; y < 3.4; y += 1.4) f.add(12.6 + e, 13.4 + e, y, y + 0.8, 5.9, TREAD);
+    for (const q of [-1, 1]) { f.drum(-13.8 - e, -8.2 - e, q * 9.4, 1.55, 7, mulC(B, 1.22)); f.drum(-7.6 - e, -2 - e, q * 9.4, 1.55, 7, mulC(B, 1.22)); f.add(0, 4.6, q * 9.6 - 1.2, q * 9.6 + 1.2, 6.6, mulC(B, 0.92)); f.tint(2.1, 2.4, q * 9.6 - 1.2, q * 9.6 + 1.2, 0.5); f.add(6.4, 9.4, q * 9.8 - 0.5, q * 9.8 + 0.5, 5.9, WOOD); }
+    f.disc(7.4 + e, -6.6, 1, 8.4, LAMPC); f.add(-3.6, -0.4, -11, -10.4, 5.8, STEEL); f.add(-3.6, -0.4, 10.2, 10.8, 5.8, STEEL);
   } else if (k === 'light') {   // Panzer III: stepped box hull, many small wheels, spare links on the nose
     deck = 6.4; runningGear(f, c, { T: 3.9, wheels: evenWheels(6, -6.6, 6, 1.15).concat([[9.2, 2.6, 1.15], [-9.3, 2.4, 1.1], [-3, 3.3, 0.45], [2, 3.3, 0.45]]), paint: P });
     f.add(-10.4, 10.6, -4.2, 4.2, x => Math.min(5.2, 5.2 - (x - 7.4) * 0.6), P); f.add(-10, -3, -4.8, 4.8, x => 5.9 - Math.max(0, -8.6 - x) * 0.8, P); f.add(-3.6, 6, -5.9, 5.9, 6.4, P);
@@ -555,9 +557,9 @@ function tankModel(c, pal, q) {
   return m;
 }
 const SWIM = 6.6;   // how deep the amphibious boss sits in the water
-function swimHull(m) {   // the hull without everything below the water line
-  if (m.swim) return m.swim; const f = Object.assign(Object.create(Field.prototype), m.hull); f.hi = m.hull.hi.map(v => Math.max(0, v - SWIM)); f.lo = m.hull.lo.map(v => Math.max(0, v - SWIM)); f.wz = new Float32Array(f.wz.length); f.wheels = null; f.top = Math.ceil(m.hull.top - SWIM);
-  return (m.swim = f);
+function swimHull(m, D) {   // the hull without the D px below the water line; returns its part name
+  const id = 'swim' + D; if (m[id]) return id; const f = Object.assign(Object.create(Field.prototype), m.hull); f.hi = m.hull.hi.map(v => Math.max(0, v - D)); f.lo = m.hull.lo.map(v => Math.max(0, v - D)); f.wz = new Float32Array(f.wz.length); f.wheels = null; f.top = Math.ceil(m.hull.top - D);
+  m[id] = f; return id;
 }
 function modelSprite(m, part, ang, q, phase, t, ln = 0) {   // cached; when a frame has no time left the last sprite of this tank part is reused
   const a = ((Math.round(ang / TAU * A_STEPS) % A_STEPS) + A_STEPS) % A_STEPS, key = m.key + part + q + '_' + a + '_' + phase + '_' + ln; let s = spriteLRU.get(key);
@@ -578,14 +580,14 @@ function sunShadow(g, x, y, ang, x0, x1, y0, y1, H) {   // the same for a rotate
   const c = Math.cos(ang), s = Math.sin(ang); castHull(g, [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([a, b]) => [x + a * c - b * s, y + a * s + b * c]), H);
 }
 function drawTank(g, t) {
-  const c = t.c, q = t.q || 1, x = Math.round(t.x), y = Math.round(t.y), pal = palOf(t), m = tankModel(c, pal, q), A = t.angle, ga = A + t.turret, sw = t.swim && !t.dead, z0 = Math.round((m.z0 - (sw ? SWIM : 0)) * ZK * q); if (sw) swimHull(m);
+  const c = t.c, q = t.q || 1, x = Math.round(t.x), y = Math.round(t.y), pal = palOf(t), m = tankModel(c, pal, q), A = t.angle, ga = A + t.turret, sw = t.swim && !t.dead ? SWIM : t.wade > 0.6 ? 4 : t.wade > 0.15 ? 2 : 0, z0 = Math.round((m.z0 - sw) * ZK * q);   // sw: how deep it stands in the water
   const lean = t.q ? 0 : clamp((t.x - VCX) * VK, -0.75, 0.75), ln = Math.round(lean * 4), lx = Math.round(lean * z0);   // away from the screen centre
   const px = x + Math.round(Math.cos(A) * c.turret.off * q), py = y + Math.round(Math.sin(A) * c.turret.off * q);
   g.fillStyle = 'rgba(8,10,18,0.34)'; if (!sw) sunShadow(g, x, y, A, -c.L / 2 * q, c.L / 2 * q, -c.W / 2 * q, c.W / 2 * q, m.z0 * q);
   if (!t.turretGone) sunShadow(g, px + z0 * SHX, py + z0 * SHY, ga, -c.turret.w / 2 * q, c.turret.w / 2 * q, -c.turret.h / 2 * q, c.turret.h / 2 * q, m.tur.top * q * 0.8);
   if (!t.turretGone && m.bar) { const bz = (m.z0 + 2.5) * q; sunShadow(g, px + bz * SHX, py + bz * SHY, ga, c.turret.w / 2 * q, (c.turret.w / 2 - 3 + c.barrel) * q, -c.barrelW / 2 * q, c.barrelW / 2 * q, 0.5); }
   const put = (s, X, Y) => g.drawImage(s, X - s.ax, Y - s.ay);
-  if (sw) put(modelSprite(m, 'swim', A, q, 0, t, ln), x, y); else put(modelSprite(m, 'hull', A, q, m.hull.wheels ? (((Math.floor(t.phaseL) % 3) + 3) % 3) * 0.5 : 0, t, ln), x, y);
+  if (sw) put(modelSprite(m, swimHull(m, sw), A, q, 0, t, ln), x, y); else put(modelSprite(m, 'hull', A, q, m.hull.wheels ? (((Math.floor(t.phaseL) % 3) + 3) % 3) * 0.5 : 0, t, ln), x, y);
   if (t.mod.track > 0) {   // thrown track lies beside the tank
     const s = t.trackSide === 0 ? -1 : 1; g.save(); g.translate(x, y); g.rotate(A); for (let i = 0; i < 9; i++) { g.fillStyle = i % 2 ? '#1c1a18' : '#5a564c'; g.fillRect(Math.round(-c.L / 2 - 5 + i * 1.6), Math.round(s * (c.W / 2 + 1 + Math.sin(i * 0.7) * 1.5)), 2, 3); }
     if (Math.floor(time * 4) % 2) { g.fillStyle = '#ffd84a'; g.fillRect(-1, Math.round(s * (c.W / 2 + 1)), 2, 2); } g.restore();
@@ -743,6 +745,7 @@ function plant(m, seed, n, rMin, rMax, ok) {
     if (R() < 0.45) m.bushes.push([Math.round(clamp(x + (R() - 0.5) * 50, 30, WW - 30)), Math.round(clamp(y + r * 1.4, 30, WH - 30)), Math.round(r * 0.8)]);
   }
 }
+const WADE_SPEED = 0.28;   // share of its speed a tank keeps in the river
 const SANDY = { name: 'SAND', base: 0.06, mass: 0.0035 }, MUDDY = { name: 'MUD', base: 0.12, mass: 0.0035 };
 MAPS.desert = {
   name: 'SCORCHED OASIS', style: 'desert', seed: 700, sandy: true, soft: SANDY,
@@ -763,7 +766,7 @@ MAPS.desert = {
 };
 plant(MAPS.desert, 71, 30, 12, 16, (x, y) => rawWater(MAPS.desert, x, y) > 40);
 MAPS.swamp = {
-  name: 'BLACK MIRE', style: 'swamp', seed: 900, soft: MUDDY, viewMul: 0.9,
+  name: 'BLACK MIRE', style: 'swamp', seed: 900, soft: MUDDY, viewMul: 0.9, wade: true,
   river: [[1020, -40, 38], [980, 200, 42], [1075, 430, 40], [1005, 660, 44], [905, 860, 40], [965, 1080, 46], [1060, 1260, 40], [1030, 1440, 38]], fords: [[988, 690, 74]],
   ponds: [[290, 730, 78, 50], [690, 620, 62, 42], [1330, 690, 88, 54], [1750, 720, 68, 56], [640, 1230, 82, 46], [1310, 1240, 74, 48], [1250, 130, 68, 40], [720, 130, 64, 40]],
   roads: [[[0, 420], [300, 400], [600, 330], [860, 350], [1040, 345], [1240, 380], [1600, 300], [2000, 330]], [[0, 1000], [360, 1040], [700, 960], [930, 985], [1180, 1000], [1500, 1080], [2000, 1030]], [[430, 0], [400, 390], [420, 700], [360, 1040], [410, 1400]], [[1560, 0], [1600, 300], [1520, 700], [1500, 1080], [1540, 1400]]],
@@ -782,6 +785,7 @@ MAPS.meadow.powerups = [[1000, 700], [420, 250], [1600, 1300], [1700, 520]];
 MAPS.winter.powerups = [[960, 900], [520, 500], [1500, 760], [1900, 1250]];
 MAPS.city.powerups = [[1020, 560], [260, 1240], [1780, 220], [1400, 900]];
 MAPS.winter.slip = 'ICE';
+const THEME_COL = { meadow: '#5c7a34', winter: '#a9b8cc', city: '#77736b', factory: '#4c4238', desert: '#c39a5e', swamp: '#3f5236' };
 const MAP_KEYS = ['meadow', 'winter', 'city', 'factory', 'desert', 'swamp'];
 // One boss per map. Weak spot: the glowing rear engine deck (thin armor any gun can pierce). Phases at 67% and 34% HP add abilities.
 const BOSSES = {
@@ -818,7 +822,7 @@ const isIce = (x, y) => x >= 0 && y >= 0 && x < WW && y < WH && ICE[(y >> 2) * I
 // soft ground (dune sand, swamp mud) slows tanks down, heavy ones more; curMap.soft = { name, base, mass }
 const isSoft = (x, y) => x >= 0 && y >= 0 && x < WW && y < WH && SOFT[(y >> 2) * IW + (x >> 2)] === 1;
 const softMul = t => curMap.soft && isSoft(t.x | 0, t.y | 0) ? 1 - Math.min(0.34, curMap.soft.base + curMap.soft.mass * t.c.mass) : 1;
-// ---- deep water: tanks cannot cross it, shells and sight can. WSD holds the distance to the shore (negative = water).
+// ---- deep water: maps with wade let tanks crawl through it (swamp), elsewhere it stops them. Shells and sight always cross. WSD holds the distance to the shore (negative = water).
 // Roads turn into bridges where they cross, fords stay shallow.
 let WSD = null; const BRIDGE = 30;
 function rawWater(m, x, y) {   // rivers [[x, y, half width]...] and ponds [x, y, rx, ry], before bridges and fords
@@ -1490,7 +1494,7 @@ function hashStr(str) { let h = 2166136261; for (let i = 0; i < str.length; i++)
 function ensureMap(key) { if (!MAPS[key] && String(key).includes('~')) MAPS[key] = genMap(themeOf(key), seedOf(key)); return MAPS[key]; }
 function genMap(theme, seed) {
   const base = MAPS[theme], R = mulberry32(hashStr(theme + ':' + seed)), ri = (a, b) => a + Math.floor(R() * (b - a + 1)), pickR = a => a[Math.floor(R() * a.length)];
-  const m = { name: base.name, style: base.style, seed: hashStr(seed) % 997, slip: base.slip, mark: base.mark, dust: base.dust, sandy: base.sandy, soft: base.soft, viewMul: base.viewMul, generated: true,
+  const m = { name: base.name, style: base.style, seed: hashStr(seed) % 997, slip: base.slip, mark: base.mark, dust: base.dust, sandy: base.sandy, soft: base.soft, viewMul: base.viewMul, wade: base.wade, generated: true,
     walls: [], buildings: [], rocks: [], crates: [], cars: [], bushes: [], roads: [], kits: [], powerups: [], targets: [], extra: [] };
   const city = theme === 'city', fact = theme === 'factory', swamp = theme === 'swamp', desert = theme === 'desert';
   if (city) { const c = MAPS.city; Object.assign(m, { SX: c.SX, SY: c.SY, BX: c.BX, BY: c.BY }); }
@@ -1703,7 +1707,9 @@ function buildWorld(key) {
 // =====================================================================
 //  8. NAVIGATION
 // =====================================================================
-const CS = 16, GW = Math.ceil(WW / CS), GH = Math.ceil(WH / CS), NAV = new Uint8Array(GW * GH), BNAV = new Uint8Array(GW * GH), ANAV = new Uint8Array(GW * GH), CLR = 15, CLR_B = 23;
+// grids: 0 = free. NAV: where tanks can drive. DRY: the same without water, used to pick places (spawns, goals, pickups).
+// WADE: water cells that cost a path WADE_COST times as much. BNAV: bosses. ANAV: the amphibious boss.
+const WADE_COST = 3.5, CS = 16, GW = Math.ceil(WW / CS), GH = Math.ceil(WH / CS), NAV = new Uint8Array(GW * GH), DRY = new Uint8Array(GW * GH), WADE = new Uint8Array(GW * GH), BNAV = new Uint8Array(GW * GH), ANAV = new Uint8Array(GW * GH), CLR = 15, CLR_B = 23;
 let COVER = [], DEEP = [];   // cells next to an obstacle; deep-water cells where the swamp boss can dive
 function pointInPoly(px, py, poly) {
   let inside = false;
@@ -1724,11 +1730,12 @@ function nearPoly(px, py, poly, r) {
   return false;
 }
 function buildNav() {
-  for (const [G, clr] of [[NAV, CLR], [BNAV, CLR_B], [ANAV, CLR_B]]) {   // ANAV: the amphibious boss ignores water
+  WADE.fill(0); if (WSD && curMap.wade) for (let c = 0; c < GW * GH; c++) { const q = cellXY(c); if (waterAt(q.x, q.y) < 6) WADE[c] = 1; }
+  for (const [G, clr, wet] of [[NAV, CLR, !!curMap.wade], [DRY, CLR, false], [BNAV, CLR_B, false], [ANAV, CLR_B, true]]) {   // wet: may enter water
     G.fill(0);
     for (let gy = 0; gy < GH; gy++) for (let gx = 0; gx < GW; gx++) {
       const cx = gx * CS + CS / 2, cy = gy * CS + CS / 2;
-      if (WSD && G !== ANAV && waterAt(cx, cy) < clr - 3) { G[gy * GW + gx] = 1; continue; }
+      if (WSD && !wet && waterAt(cx, cy) < clr - 3) { G[gy * GW + gx] = 1; continue; }
       for (const s of solids) {
         if (Math.abs(s.cx - cx) > s.r + clr || Math.abs(s.cy - cy) > s.r + clr) continue;
         if (nearPoly(cx, cy, s.poly, clr)) { G[gy * GW + gx] = 1; break; }
@@ -1738,16 +1745,16 @@ function buildNav() {
   COVER = []; DEEP = [];
   if (WSD) for (let c = 0; c < GW * GH; c++) if (!ANAV[c]) { const q = cellXY(c); if (waterAt(q.x, q.y) < -20 && !(curMap.ponds || []).some(o => Math.hypot(q.x - o[0], q.y - o[1]) < Math.max(o[2], o[3]))) DEEP.push(q); }   // the river only: ponds lead nowhere
   for (let gy = 1; gy < GH - 1; gy++) for (let gx = 1; gx < GW - 1; gx++) {
-    if (NAV[gy * GW + gx]) continue;
+    if (DRY[gy * GW + gx]) continue;
     let adj = false;
-    for (let oy = -1; oy <= 1 && !adj; oy++) for (let ox = -1; ox <= 1; ox++) if (NAV[(gy + oy) * GW + gx + ox]) { adj = true; break; }
+    for (let oy = -1; oy <= 1 && !adj; oy++) for (let ox = -1; ox <= 1; ox++) if (DRY[(gy + oy) * GW + gx + ox]) { adj = true; break; }
     if (adj && gx > 1 && gy > 1 && gx < GW - 2 && gy < GH - 2) COVER.push({ x: gx * CS + CS / 2, y: gy * CS + CS / 2 });
   }
 }
 const cellXY = c => ({ x: (c % GW) * CS + CS / 2, y: ((c / GW) | 0) * CS + CS / 2 });
 const cellOf = (x, y) => clamp(Math.floor(y / CS), 0, GH - 1) * GW + clamp(Math.floor(x / CS), 0, GW - 1);
-const walkable = (x, y, G = NAV) => x > 0 && y > 0 && x < WW && y < WH && G[cellOf(x, y)] === 0;
-function nearestFree(c, G = NAV) {
+const walkable = (x, y, G = DRY) => x > 0 && y > 0 && x < WW && y < WH && G[cellOf(x, y)] === 0;
+function nearestFree(c, G = DRY) {
   if (G[c] === 0) return c;
   const cx = c % GW, cy = (c / GW) | 0;
   for (let r = 1; r < 8; r++) for (let oy = -r; oy <= r; oy++) for (let ox = -r; ox <= r; ox++) {
@@ -1760,7 +1767,7 @@ const AG = new Float32Array(GW * GH), AF = new Int32Array(GW * GH), AS = new Int
 let AGEN = 1;
 function gridLine(a, b, G = NAV) {
   const d = Math.hypot(b.x - a.x, b.y - a.y), n = Math.ceil(d / 6);
-  for (let i = 1; i < n; i++) if (!walkable(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, G)) return false;
+  for (let i = 1; i < n; i++) if (!walkable(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n, G) || (G === NAV && WADE[cellOf(a.x + (b.x - a.x) * i / n, a.y + (b.y - a.y) * i / n)])) return false;   // no shortcuts through water
   return true;
 }
 function findPath(sx, sy, tx, ty, G = NAV) {
@@ -1781,7 +1788,7 @@ function findPath(sx, sy, tx, ty, G = NAV) {
       if (nx < 0 || ny < 0 || nx >= GW || ny >= GH) continue;
       const ni = ny * GW + nx; if (G[ni]) continue;
       if (ox && oy && (G[cy * GW + nx] || G[ny * GW + cx])) continue;
-      const ng = gc + (ox && oy ? 1.414 : 1);
+      const ng = gc + (ox && oy ? 1.414 : 1) * (G === NAV && WADE[ni] ? WADE_COST : 1);
       if (AS[ni] === AGEN && AG[ni] <= ng) continue;
       AS[ni] = AGEN; AG[ni] = ng; AF[ni] = cur; push(ng + h(ni), ni);
     }
@@ -2066,9 +2073,12 @@ const dbg = { open: false, god: false, accel: false, reload: false };
 let boss = null, bossSpawned = false, bossTimer = 0;
 const strikes = [];
 let mmFade = 1, quitAsk = false, pauseOpen = false, hudZone = { l: 120, r: 400 };
-let hudFull = null, moveOrder = null, vision = 'fog', aimMode = 'assist', lock = null, lockLost = 0, manualT = 0, visPoly = null, visT = 0, visX = -1, visY = -1;
+let hudFull = null, moveOrder = null, vision = 'fog', aimMode = 'assist', lock = null, lockLost = 0, manualT = 0, visPoly = null, visT = 0, visX = -1, visY = -1, visR = 1;
 const EXS = 4, exCv = mk(Math.ceil(WW / EXS), Math.ceil(WH / EXS)), exCtx = exCv.getContext('2d');
-function resetExplored() { exCtx.globalCompositeOperation = 'source-over'; exCtx.clearRect(0, 0, exCv.width, exCv.height); exCtx.fillStyle = 'rgba(8,12,18,0.42)'; exCtx.fillRect(0, 0, exCv.width, exCv.height); visPoly = null; }
+// fog of war is two multiply maps at 1/4 size (white = clear): exCv remembers what was seen on the whole map, fogCv is this frame's view.
+// Sight fades out over the last quarter of the range, and scaling the small maps up smooths the edges behind walls.
+const FOG_NEW = [150, 155, 165], FOG_DIM = [170, 174, 182];
+function resetExplored() { exCtx.globalCompositeOperation = 'source-over'; exCtx.fillStyle = `rgb(${FOG_NEW})`; exCtx.fillRect(0, 0, exCv.width, exCv.height); visPoly = null; }
 // what a tank really sees right now: its view range, the map's mist, the desert boss's sandstorm. Spotting, the fog of war,
 // the minimap circle and the AI all use this one function.
 const viewOf = t => t.c.view * (curMap.viewMul || 1) * (1 - stormK() * (t.c.boss ? 0.25 : 0.5));
@@ -2094,7 +2104,7 @@ function makeTank(cls, x, y, ang, isPlayer) {
   const c = typeof cls === 'string' ? CLASSES[cls] : cls; cls = c.key;
   const t = { cls, c, x, y, angle: ang, speed: 0, angVel: 0, turret: 0, turretRate: 0, hp: c.hp, dead: false, isPlayer,
     phaseL: 0, phaseR: 0, recoil: 0, reload: 0, disp: c.disp * 2, trackAcc: 0, dustAcc: 0, exhAcc: 0, burn: 0, smokeAcc: 0, readyFlash: 0,
-    mod: newMods(), buffs: { boost: 0, reload: 0, shield: 0 }, svx: 0, svy: 0, ramT: 0, trackSide: 0, fireAcc: 0, shotT: 0, ammo: 0, diveT: 0, swim: false, vis: true, seen: false, seesPlayer: false, aimT: 0, spawnT: 0, touchRev: false };
+    mod: newMods(), buffs: { boost: 0, reload: 0, shield: 0 }, svx: 0, svy: 0, ramT: 0, trackSide: 0, fireAcc: 0, shotT: 0, ammo: 0, diveT: 0, swim: false, wade: 0, vis: true, seen: false, seesPlayer: false, aimT: 0, spawnT: 0, touchRev: false };
   return t;
 }
 function tankPoly(t) {
@@ -2588,8 +2598,8 @@ function spawnAlly(owner = player) {
   }
   if (!best) { const c = nearestFree(cellOf(p.x, p.y + 50)); best = cellXY(c); }
   // wingman = a weaker copy of your own tank class (no upgrades): it helps, it doesn't carry
-  const b = CLASSES[p.c.key] || CLASSES.medium;
-  const cls = Object.assign({}, b, { armor: { f: Math.round(b.armor.f * 0.8), s: Math.round(b.armor.s * 0.8), r: Math.round(b.armor.r * 0.8) },
+  const b = CLASSES[p.c.key] || CLASSES.medium, tune = PLAYER_TUNE[b.key] || b;
+  const cls = Object.assign({}, b, { L: tune.L, turret: tune.turret, armor: { f: Math.round(b.armor.f * 0.8), s: Math.round(b.armor.s * 0.8), r: Math.round(b.armor.r * 0.8) },
     hp: Math.round(b.hp * ALLY_NERF.hp), dmg: Math.round(b.dmg * ALLY_NERF.dmg), pen: Math.round(b.pen * ALLY_NERF.pen), reload: b.reload * ALLY_NERF.reload,
     view: Math.round(b.view * ALLY_NERF.view), maxSpeed: b.maxSpeed * 0.95, disp: b.disp * 1.3, aimTime: b.aimTime * 1.3 });
   const a = makeTank(cls, best.x, best.y, p.angle, false);
@@ -2901,7 +2911,7 @@ function resolveCollisions(t, depth = 0) {
       if (Math.abs(s.cx - t.x) > s.r + tr || Math.abs(s.cy - t.y) > s.r + tr) continue;
       const m = sat(poly, s.poly); if (m) { pushOut(t, m); any = true; poly = tankPoly(t); }
     }
-    if (WSD && !t.c.amphib && waterPush(t, poly)) { any = true; poly = tankPoly(t); }
+    if (WSD && !curMap.wade && !t.c.amphib && waterPush(t, poly)) { any = true; poly = tankPoly(t); }
     for (const cr of crates) {
       if (!cr.alive || Math.abs(cr.cx - t.x) > cr.r + tr || Math.abs(cr.cy - t.y) > cr.r + tr) continue;
       const m = sat(poly, cr.poly);
@@ -3089,22 +3099,22 @@ function updateFog() {
   if (!fogOn() || !player) return;
   if (visPoly && Math.hypot(player.x - visX, player.y - visY) < 1.5 && time - visT < 0.15) return;
   visX = player.x; visY = player.y; visT = time;
-  visPoly = computeVis(player.x, player.y, viewOf(player));
-  exCtx.globalCompositeOperation = 'destination-out'; exCtx.fillStyle = '#000'; exCtx.beginPath();
-  for (let i = 0; i < visPoly.length; i += 2) { const x = visPoly[i] / EXS, y = visPoly[i + 1] / EXS; if (i) exCtx.lineTo(x, y); else exCtx.moveTo(x, y); }
-  exCtx.closePath(); exCtx.fill(); exCtx.globalCompositeOperation = 'source-over';
+  visR = viewOf(player); visPoly = computeVis(player.x, player.y, visR);
+  paintSight(exCtx, 0, 0, FOG_NEW);
+}
+function paintSight(g, ox, oy, dark) {   // lights up the visible area on a fog map whose corner is at world (ox, oy); the brighter value wins
+  const x = (visX - ox) / EXS, y = (visY - oy) / EXS, r = visR / EXS, G = g.createRadialGradient(x, y, 0, x, y, r);
+  for (let i = 0; i <= 8; i++) { const u = i / 8, k = u * u * (3 - 2 * u); G.addColorStop(0.74 + 0.26 * u, `rgb(${dark.map(v => Math.round(lerp(255, v, k)))})`); }
+  g.globalCompositeOperation = 'lighten'; g.fillStyle = G; g.beginPath();
+  for (let i = 0; i < visPoly.length; i += 2) { const px = (visPoly[i] - ox) / EXS, py = (visPoly[i + 1] - oy) / EXS; if (i) g.lineTo(px, py); else g.moveTo(px, py); }
+  g.closePath(); g.fill();
 }
 function drawFog(g) {
-  fctx.globalCompositeOperation = 'source-over'; fctx.clearRect(0, 0, WVW, WVH);
-  fctx.fillStyle = 'rgba(14,20,30,0.34)'; fctx.fillRect(0, 0, WVW, WVH);
-  if (visPoly) {
-    fctx.globalCompositeOperation = 'destination-out'; fctx.fillStyle = '#000'; fctx.beginPath();
-    for (let i = 0; i < visPoly.length; i += 2) { const x = visPoly[i] - camX, y = visPoly[i + 1] - camY; if (i) fctx.lineTo(x, y); else fctx.moveTo(x, y); }
-    fctx.closePath(); fctx.fill(); fctx.globalCompositeOperation = 'source-over';
-  }
-  fctx.imageSmoothingEnabled = false;
-  fctx.drawImage(exCv, 0, 0, exCv.width, exCv.height, -camX, -camY, exCv.width * EXS, exCv.height * EXS);
-  g.drawImage(fogCv, 0, 0);
+  const ox = Math.floor(camX / EXS) * EXS, oy = Math.floor(camY / EXS) * EXS, w = fogCv.width, h = fogCv.height;   // locked to the world grid, so edges do not shimmer while driving
+  fctx.globalCompositeOperation = 'source-over'; fctx.fillStyle = `rgb(${FOG_DIM})`; fctx.fillRect(0, 0, w, h);
+  if (visPoly) paintSight(fctx, ox, oy, FOG_DIM);
+  fctx.globalCompositeOperation = 'multiply'; fctx.drawImage(exCv, -ox / EXS, -oy / EXS);
+  g.save(); g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(fogCv, ox - camX, oy - camY, w * EXS, h * EXS); g.restore();
 }
 function updateSpotting() {
   const combat = mode === 'combat', live = player && state === 'play' && !player.dead;
@@ -3700,7 +3710,7 @@ function findCover(e, threat) {
 function findPeek(e, from, threat) {
   let best = null, bd = 1e9; const fx = Math.floor(from.x / CS), fy = Math.floor(from.y / CS);
   for (let oy = -6; oy <= 6; oy++) for (let ox = -6; ox <= 6; ox++) {
-    const gx = fx + ox, gy = fy + oy; if (gx < 1 || gy < 1 || gx >= GW - 1 || gy >= GH - 1 || NAV[gy * GW + gx]) continue;
+    const gx = fx + ox, gy = fy + oy; if (gx < 1 || gy < 1 || gx >= GW - 1 || gy >= GH - 1 || DRY[gy * GW + gx]) continue;
     const x = gx * CS + CS / 2, y = gy * CS + CS / 2, d = Math.hypot(x - from.x, y - from.y);
     if (d >= bd || d > 100) continue;
     if (Math.hypot(threat.x - x, threat.y - y) > viewOf(e) * 0.95 || !inLeash(e, x, y)) continue;
@@ -3815,7 +3825,7 @@ function aiSteer(e, dt) {
       thr = (ai.reverse ? -1 : 1) * al * al * ai.speedMul * (last ? clamp(d / 40, 0.35, 1) : 1);
       ai.stuckT += dt;
       if (ai.stuckT > 1.2) {
-        if (Math.hypot(e.x - ai.lastX, e.y - ai.lastY) < 5) { ai.unstuck = 0.7; ai.path = null; ai.goal = null; ai.think = 0.8; }
+        if (Math.hypot(e.x - ai.lastX, e.y - ai.lastY) < (e.wade > 0.3 ? 1.5 : 5)) { ai.unstuck = 0.7; ai.path = null; ai.goal = null; ai.think = 0.8; }
         ai.stuckT = 0; ai.lastX = e.x; ai.lastY = e.y;
       }
     }
@@ -3879,15 +3889,18 @@ function updateEnemy(e, dt) {
 function driveTank(p, thr, trn, dt) {
   const c = p.c;
   const onRoad = !isIce(p.x | 0, p.y | 0) && isRoad(p.x | 0, p.y | 0), rb = onRoad ? 1.05 : 1;
-  const wet = !!c.amphib && waterAt(p.x, p.y) < -8; p.swim = wet;
-  const eng = (p.mod.engine > 0 ? 0.5 : 1) * rb * (wet ? 0.8 : softMul(p)), onIce = isIce(p.x | 0, p.y | 0), grip = onIce ? 0.35 : 1;
+  const depth = WSD ? -waterAt(p.x, p.y) : -99, wet = !!c.amphib && depth > 8, was = p.wade; p.swim = wet;
+  p.wade = c.amphib ? 0 : clamp((depth + 4) / 12, 0, 1);   // 1 = tracks fully under water: crawling speed, slow turns
+  if (was < 0.3 && p.wade >= 0.3 && Math.abs(p.speed) > 12 && (p.isPlayer || showEnemy(p))) { fxSplash(p.x + Math.cos(p.angle) * c.L * 0.4 * Math.sign(p.speed), p.y + Math.sin(p.angle) * c.L * 0.4 * Math.sign(p.speed), 26); atPos(p.x, p.y, SFX.splash); }
+  const eng = (p.mod.engine > 0 ? 0.5 : 1) * rb * (wet ? 0.8 : lerp(softMul(p), WADE_SPEED, p.wade)), onIce = isIce(p.x | 0, p.y | 0), grip = onIce ? 0.35 : 1;
   if (p.mod.track > 0) { thr = 0; trn = 0; }
   if (p.fortT > 0 || p.fortAnim > 0.3) { thr = 0; trn = 0; p.speed *= Math.exp(-dt * 8); }
   const bst = (p.jugT > 0 ? SKILLS.heavy.speed : 1) * (p.heshBurn > 0 || p.fireStk > 0 ? HESH_BURN.slow : 1) * (p.abT > 0 ? SKILLS.light.speed : 1) * (p.buffs && p.buffs.boost > 0 ? 1.15 : 1) * (p.chargeT > 0 ? 1.7 : 1) * (p.isPlayer && dbg.accel ? 1.5 : 1);
   let tgt = thr >= 0 ? thr * c.maxSpeed * eng * bst : thr * c.maxRev * eng * bst; tgt *= 1 - 0.3 * Math.abs(trn);
   const acc = ((Math.abs(tgt) > Math.abs(p.speed) && tgt * p.speed >= 0) ? c.accel : c.accel * 1.8) * eng * grip * bst * (p.isPlayer && dbg.accel ? 4 : 1);
   p.speed = approach(p.speed, tgt, acc * dt * (p.mod.track > 0 ? 3 : 1));
-  p.angVel = approach(p.angVel, trn * c.hullTurn * rb * (p.abT > 0 ? p.abTurn : 1), c.hullTurn * rb * 7 * dt * (onIce ? 0.3 : 1));
+  if (p.wade > 0 && Math.abs(p.speed) > Math.abs(tgt)) p.speed = tgt + (p.speed - tgt) * Math.exp(-5 * p.wade * dt);   // the water brakes hard: no coasting across
+  p.angVel = approach(p.angVel, trn * c.hullTurn * rb * (1 - 0.45 * p.wade) * (p.abT > 0 ? p.abTurn : 1), c.hullTurn * rb * 7 * dt * (onIce ? 0.3 : 1));
   p.angle = wrapA(p.angle + p.angVel * dt);
   p.x += Math.cos(p.angle) * p.speed * dt; p.y += Math.sin(p.angle) * p.speed * dt;
   p.ramT = Math.max(0, p.ramT - dt);
@@ -3905,7 +3918,7 @@ function driveTank(p, thr, trn, dt) {
     if (p.isPlayer || showEnemy(p)) for (const s of [-1, 1]) addMark(p.x + lx * ca - s * ly * sa, p.y + lx * sa + s * ly * ca);
   }
   const seen = p.isPlayer || showEnemy(p);
-  if (wet && seen && Math.abs(p.speed) > 4) { p.dustAcc += dt; if (p.dustAcc > 0.05) { p.dustAcc = 0; const s = Math.random() < 0.5 ? -1 : 1, lx = c.L * rand(-0.5, 0.45), ly = s * half; addP({ x: p.x + lx * ca - ly * sa, y: p.y + lx * sa + ly * ca, vx: -sa * s * 9, vy: ca * s * 9, life: rand(0.5, 1), size: 1, grow: 2, drag: 1, col: FOAM, a: 0.6 }); } }
+  if ((wet || p.wade > 0.3) && seen && Math.abs(p.speed) > 2) { p.dustAcc += dt; if (p.dustAcc > 0.05) { p.dustAcc = 0; const s = Math.random() < 0.5 ? -1 : 1, lx = c.L * rand(-0.5, 0.45), ly = s * half; addP({ x: p.x + lx * ca - ly * sa, y: p.y + lx * sa + ly * ca, vx: -sa * s * 9, vy: ca * s * 9, life: rand(0.5, 1), size: 1, grow: 2, drag: 1, col: FOAM, a: 0.6 }); } }
   else if (seen && Math.abs(p.speed) > c.maxSpeed * 0.35) {
     p.dustAcc += dt * (curMap.sandy && !onRoad ? 1 + c.mass * 0.03 : 1);
     if (p.dustAcc > 0.06) {
@@ -4429,7 +4442,7 @@ function drawHUD() {
       drawText(g, p.reload > 0 ? p.reload.toFixed(1) + 'S' : 'READY', px + 107, py + 24, p.reload > 0 ? '#e8c070' : '#8cff7a', 1, null);
     }
     const onIce = isIce(p.x | 0, p.y | 0);
-    drawText(g, 'SPD ' + Math.round(Math.abs(p.speed) * 0.6) + (onIce ? ' ' + (curMap.slip || 'ICE') : isRoad(p.x | 0, p.y | 0) ? ' ROAD' : curMap.soft && isSoft(p.x | 0, p.y | 0) ? ' ' + curMap.soft.name : ' KM/H'), px + 5, py + 34, onIce ? '#9fdcff' : curMap.soft && !isRoad(p.x | 0, p.y | 0) && isSoft(p.x | 0, p.y | 0) ? '#e8b070' : '#d0ccb4', 1, null);
+    drawText(g, 'SPD ' + Math.round(Math.abs(p.speed) * 0.6) + (onIce ? ' ' + (curMap.slip || 'ICE') : isRoad(p.x | 0, p.y | 0) ? ' ROAD' : p.wade > 0.3 ? ' WATER' : curMap.soft && isSoft(p.x | 0, p.y | 0) ? ' ' + curMap.soft.name : ' KM/H'), px + 5, py + 34, onIce || p.wade > 0.3 ? '#9fdcff' : curMap.soft && !isRoad(p.x | 0, p.y | 0) && isSoft(p.x | 0, p.y | 0) ? '#e8b070' : '#d0ccb4', 1, null);
     { const fm = p.fortT > 0 ? 1 + p.fortArm : 1, ar = k => Math.round(c.armor[k] * fm); drawText(g, `ARM ${ar('f')}/${ar('s')}/${ar('r')}`, px + 74, py + 34, fm > 1 ? '#ffb040' : '#d0ccb4', 1, null); }
     let mx = px + 5;
     for (const [lab, key] of mods) {
@@ -4565,7 +4578,7 @@ function drawHUD() {
   g.globalAlpha = mmFade;
   g.fillStyle = '#000'; g.fillRect(mmx - 2, mmy - 2, MMW + 4, MMH + 4); border(mmx - 2, mmy - 2, MMW + 4, MMH + 4, '#55633f');
   g.drawImage(minimap, mmx, mmy);
-  if (fogOn()) { g.imageSmoothingEnabled = true; g.drawImage(exCv, mmx, mmy, MMW, MMH); g.imageSmoothingEnabled = false; }
+  if (fogOn()) { g.imageSmoothingEnabled = true; g.globalCompositeOperation = 'multiply'; g.drawImage(exCv, mmx, mmy, MMW, MMH); g.globalCompositeOperation = 'source-over'; g.imageSmoothingEnabled = false; }
   const sx = MMW / WW, sy = MMH / WH;
   if (state === 'play') uiButtons.push({ x: mmx, y: mmy, w: MMW, h: MMH, act: (x, y) => orderMove((x - mmx) / sx, (y - mmy) / sy) });
   for (const pu of powerups) { if (!pu.active) continue; g.fillStyle = '#000'; g.fillRect(Math.round(mmx + pu.x * sx) - 2, Math.round(mmy + pu.y * sy) - 2, 4, 4); g.fillStyle = PU[pu.type].col; g.fillRect(Math.round(mmx + pu.x * sx) - 1, Math.round(mmy + pu.y * sy) - 1, 3, 3); }
@@ -4860,7 +4873,7 @@ function drawGarage() {
   const mw = clamp(Math.round(VW * 0.34), 170, 270), mx = 6, my = top, mh = VH - top - foot - 2;
   g.fillStyle = '#141910'; g.fillRect(mx, my, mw, mh); border(mx, my, mw, mh, '#4c5a38');
   const isStory = playMode === 'story';
-  const tl = isStory ? 'STORY: 4 CLASSIC MAPS' : (loading ? 'LOADING...' : curMap.name);
+  const tl = isStory ? `STORY: ${MAP_KEYS.length} CLASSIC MAPS` : (loading ? 'LOADING...' : curMap.name);
   garageBtns.push(...drawButtonRow([{ label: '<', act: () => selectMap(-1), minW: rh + 4 }], mx + 4 + rh + 4, my + 4, rh));
   garageBtns.push(...drawButtonRow([{ label: '>', act: () => selectMap(1), minW: rh + 4 }], mx + mw - 4, my + 4, rh));
   drawText(g, tl, mx + (mw - textW(tl)) / 2, my + 4 + Math.floor((rh - 5) / 2), '#eadfa4', 1, null);
@@ -4873,12 +4886,17 @@ function drawGarage() {
     if (loading) { g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(px, py, pw, ph); const lt = 'GENERATING...'; drawText(g, lt, px + (pw - textW(lt)) / 2, py + ph / 2 - 3, '#e6cf6a', 1, null); }
   }
   let yy = py + ph + 5;
-  const sl = isStory ? 'STAGE 1 OF 4' : mapSeed ? 'SEED  ' + mapSeed : 'CLASSIC MAP';
+  const at = isStory && storySave ? Math.min(storySave.stage, MAP_KEYS.length - 1) : 0;
+  const sl = isStory ? `STAGE ${at + 1} OF ${MAP_KEYS.length}: ${MAPS[MAP_KEYS[at]].name}` : mapSeed ? 'SEED  ' + mapSeed : 'CLASSIC MAP';
   drawText(g, sl, mx + (mw - textW(sl)) / 2, yy, mapSeed && !isStory ? '#f2e08a' : '#8f9a78', 1, null);
   if (mapSeed && !isStory) garageBtns.push({ x: mx + 4, y: yy - 2, w: mw - 8, h: 9, act: () => { netCopy(mapSeed); showBanner('SEED ' + mapSeed + ' COPIED', 1.5); } });
   yy += 9;
   const full = (items, y) => { const w = mw - 8, n = items.length, bw = Math.floor((w - 4 * (n - 1)) / n); items.forEach((it, i) => { it.minW = bw; garageBtns.push(...drawButtonRow([it], mx + 4 + i * (bw + 4) + bw, y, rh)); }); };
   if (!isStory) full([{ label: 'CLASSIC', act: () => setSeed(''), sel: !mapSeed }, { label: 'RANDOM', act: () => setSeed(randomSeed()) }, { label: 'SEED...', act: promptSeed }], yy);
+  else {   // the campaign route: cleared stages are ticked, the next one is framed
+    const n = MAP_KEYS.length, w = Math.floor((mw - 8 - 3 * (n - 1)) / n), x0 = mx + 4 + ((mw - 8 - w * n - 3 * (n - 1)) >> 1);
+    MAP_KEYS.forEach((k, i) => { const x = x0 + i * (w + 3), lab = i < at ? 'OK' : String(i + 1); g.fillStyle = THEME_COL[k]; g.fillRect(x, yy, w, rh); g.fillStyle = 'rgba(10,12,8,0.45)'; if (i !== at) g.fillRect(x, yy, w, rh); border(x, yy, w, rh, i === at ? '#e6cf6a' : '#323c26'); drawText(g, lab, x + (w - textW(lab)) / 2, yy + Math.floor((rh - 5) / 2), i === at ? '#fff2b0' : i < at ? '#a8d880' : '#c8c4b0'); });
+  }
   yy += rh + 4;
   full([{ label: 'MODE: ' + (isStory ? 'STORY' : playMode === 'coop' ? 'CO-OP' : playMode === 'endless' ? 'ENDLESS' : mode === 'combat' ? 'COMBAT' : 'TRAINING'), act: toggleMode, sel: true }], yy);
   yy += rh + 4;
@@ -4928,7 +4946,7 @@ function drawGarage() {
     drawText(g, dl, x + (cw - textW(dl)) / 2, y + ch - 9, hov ? '#e6cf6a' : '#6f7d55', 1, null);
   });
   const ft = playMode === 'coop' ? 'CO-OP: PICK YOUR TANK, THEN HOST OR JOIN A GAME WITH A FRIEND'
-    : playMode === 'story' ? `STORY: CLEAR 4 MAPS IN A ROW. KILLS GIVE POINTS, POINTS GIVE UPGRADES.  BEST SCORE ${bestScore}`
+    : playMode === 'story' ? `STORY: CLEAR ${MAP_KEYS.length} MAPS IN A ROW. KILLS GIVE POINTS, POINTS GIVE UPGRADES.  BEST SCORE ${bestScore}`
     : playMode === 'endless' ? `ENDLESS: SURVIVE THE WAVES. THEY ALWAYS KNOW WHERE YOU ARE.  BEST: WAVE ${bestEndless.wave}, ${bestEndless.score} PTS`
     : 'Q/E MAP  R RANDOM SEED  T MODE  V VISION  -  WASD DRIVE  MOUSE AIM  SPACE FIRE  E SKILL';
   if (!T) drawText(g, ft, (VW - textW(ft)) / 2, VH - 10, '#7d8a64', 1, null);
@@ -5470,7 +5488,7 @@ function drawLobby() {
 //  26. BOOT
 // =====================================================================
 buildWorld('meadow');
-for (const kk of ['light', 'medium', 'heavy']) previews[kk] = makeTank(kk, 0, 0, 0, true);
+for (const kk of ['light', 'medium', 'heavy']) previews[kk] = makeTank(playerBase(kk), 0, 0, 0, true);
 let last = performance.now();
 function frame(now) {
   let dt = (now - last) / 1000; last = now; if (dt > 0.05) dt = 0.05; if (dt < 0) dt = 0;
@@ -5480,7 +5498,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__game = { waterAt, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
+window.__game = { get mapName() { return curMap.name; }, waterAt, DRY, WADE, get storySave() { return storySave; }, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
   get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, showEnemy };
 }
 // installable app + offline play when hosted over https (GitHub Pages); ignored everywhere else

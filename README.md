@@ -7,9 +7,13 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
 
 ![Garage](docs/garage.png)
 
-| Combat | Boss fight | Phone |
-|---|---|---|
-| ![Combat](docs/combat.png) | ![Boss](docs/boss.png) | ![Phone](docs/phone.png) |
+| Ruined City | Scorched Oasis |
+|---|---|
+| ![Ruined City](docs/combat.png) | ![Scorched Oasis](docs/desert.png) |
+| **Black Mire: wading through the river** | **Boss fight: Sirocco** |
+| ![Black Mire](docs/swamp.png) | ![Boss fight](docs/boss.png) |
+| **Frozen Pass on a phone** | |
+| ![Phone](docs/phone.png) | |
 
 ## What's in it
 
@@ -17,9 +21,9 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
 
   | Tank | Special shell | Skill (E) |
   |---|---|---|
-  | Light | BURST: 3 quick rounds | Afterburner |
+  | Light | FLAMER: short-range flamethrower that heats up the gun | Recon Flare: reveals enemies around you |
   | Medium | HESH: lobbed grenade that sets the target on fire, 10 per life | Field Repair |
-  | Heavy | STUN: stuns the target for 3 s, 5 per life | Fortify (siege mode) |
+  | Heavy | CANISTER: shotgun blast of 7 pellets, 12 per life | Juggernaut: fast charge with strong rams |
 
 - **Real tank combat:** shells travel instead of hitting instantly. Armor angle, penetration, ricochets and overmatch all count. Hits can break tracks, the engine or the gun, start fires or blow up the ammo rack.
 - **6 maps, each with its own boss and music:** Green Valley, Frozen Pass, Ruined City, Destroyed Factory, Scorched Oasis and Black Mire.
@@ -27,10 +31,11 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
   - Enemy types: light, medium and heavy tanks, artillery (SPG) and recon jeeps.
   - About 1 in 5 gun tanks is an elite variant.
 - **Modes:**
-  - **Story:** 6 stages in a row with upgrades along the way.
+  - **Story:** all 6 maps in a row, each harder than the last, with upgrades along the way.
   - **Endless:** waves that keep getting harder, with a boss every 5th wave. Enemies always know roughly where you are, but they still need to see you to shoot. Upgrades work as in Story, and every 10 kills you can change your tank.
   - **Combat** and **Training:** free play.
 - **Maps:** 6 hand-made maps, plus random maps from a 6-character seed. The same seed gives the same map on every device, so you can share a seed with a friend.
+- **Ground matters:** ice, oil, dune sand and mud change how you drive. In the swamp you can wade through the river at a crawl, or look for a bridge.
 - **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
 - **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
 - **Phone controls:** drive stick, 3 aim modes, hold-to-move, pause menu and a UI size setting.
