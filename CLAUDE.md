@@ -39,3 +39,9 @@ CI runs the same checks on every push. Add a check to `tests/smoke.py` (or `test
 
 ## Publishing
 GitHub Pages serves the `main` branch root. Pushing to `main` deploys. Update `CHANGELOG.md` with each change.
+
+**After every push to `main`, also do these two things** (GitHub and the artifact are not linked, so the artifact goes stale otherwise):
+1. Publish `index.html` to the claude.ai artifact "Iron Pixels - Tank Proving Ground" (slug `fcde1303-22ed-4477-9c73-621ba146f262`). Update that artifact, do not create a new one. It is public, so read its current version first and use the version number as the label.
+2. Send `index.html` to the owner in the chat.
+
+If the session has no artifact tools, say so in the reply, so the owner knows the artifact is behind.
