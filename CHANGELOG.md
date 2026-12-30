@@ -1,5 +1,13 @@
 # Changelog
 
+## v19.1: light that runs on phones
+- New light mode **LOW**, the default on phones. It looks nearly the same as HIGH (slopes, shadows, headlights, fires), but needs no WebGL: each light is a small picture that is computed once and then only fades. In my test it adds 1 to 2 ms per frame to v18.2; the first version added 10 to 17 ms.
+- **HIGH** (the full normal-map version) is the default on PC only. The menu switches HIGH, LOW and OFF. If the game runs too slowly for four seconds, it goes one step down by itself.
+- Rain and snow are drawn as a few scrolling pictures instead of hundreds of single drops.
+- Track prints need half as many stamps.
+- Phones with 120 or 144 Hz screens now draw every other frame (60 or 72 per second), which halves the work and saves battery.
+- Debug menu: FPS METER shows frames per second, script time and the light mode.
+
 ## v19.0: light and weather
 - Normal maps on everything: ground, walls, houses, trees, rocks, crates and tanks. Light catches slopes, bricks, ruts and armour edges.
 - Dynamic lights: muzzle flashes, explosions, tracers, flames, burning wrecks, the factory fires and the recon flare. In rain, snow, smoke and sandstorms tanks drive with headlights. The air itself lights up a little, so beams are visible.

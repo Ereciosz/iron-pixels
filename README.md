@@ -36,7 +36,7 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
   - **Combat** and **Training:** free play.
 - **Maps:** 6 hand-made maps, plus random maps from a 6-character seed. The same seed gives the same map on every device, so you can share a seed with a friend.
 - **Ground matters:** ice, oil, dune sand and mud change how you drive. In the swamp you can wade through the river at a crawl, or look for a bridge.
-- **Light and weather:** normal-mapped lights with real shadows (muzzle flashes, explosions, fires, headlights), rain and snow. They switch off in the menu.
+- **Light and weather:** normal-mapped lights with real shadows (muzzle flashes, explosions, fires, headlights), rain and snow. The menu has HIGH (PC), LOW (phones) and OFF.
 - **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
 - **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
 - **Phone controls:** drive stick, 3 aim modes, hold-to-move, pause menu and a UI size setting.

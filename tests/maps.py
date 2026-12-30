@@ -16,7 +16,7 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(); errs = []
     pg = b.new_page(viewport={'width': 1280, 'height': 720}); pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL); pg.wait_for_timeout(1000)
-    pg.evaluate(f'{G}.LIT.on = false; {G}.LIT.pinned = true')   # no GPU here: lights are checked in tests/lights.py
+    pg.evaluate(f'{G}.setLights("off"); {G}.LIT.pinned = true')   # no GPU here: lights are checked in tests/lights.py
 
     # view range drives the fog of war; the sandstorm halves both
     R = f"""() => {{ const G = {G}, v = G.visPoly, p = G.player; let r = 0; for (let i = 0; i < v.length; i += 2) r = Math.max(r, Math.hypot(v[i] - p.x, v[i + 1] - p.y)); return [Math.round(r), Math.round(G.viewOf(p))]; }}"""

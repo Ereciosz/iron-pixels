@@ -17,7 +17,7 @@ with sync_playwright() as pw:
     b = pw.chromium.launch(); errs = []
     pg = b.new_page(viewport={'width': 960, 'height': 540}); pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL); pg.wait_for_timeout(1000); pg.evaluate(f'{G}.LIT.pinned = true')
-    check('WebGL light pass starts', pg.evaluate(f'{G}.LIT.ok && {G}.LIT.on'))
+    check('PC starts with HIGH lights', pg.evaluate(f"{G}.LIT.ok && {G}.LIT.mode === 'high'"))
     pg.evaluate(f"{G}.buildWorld('meadow')"); pg.evaluate(f"{G}.deploy('medium')"); pg.wait_for_timeout(2700)
     # a lamp west of the long wall at (875..893, 484..606): the ground on its own side is lit, the far side is in shadow
     pg.evaluate(f"(() => {{ const p = {G}.player; p.x = 930; p.y = 660; {G}.dbg.god = true; for (const e of {G}.enemies) {{ e.x = 1900; e.ai.think = 99; }} }})()"); pg.wait_for_timeout(1800)
@@ -29,6 +29,15 @@ with sync_playwright() as pw:
         done({{ lit: at(820, 540), shadow: at(920, 540), rough, high }}); }}))); }}""")
     check('walls cast shadows from lamps', r['lit'] > 40 and r['shadow'] < 8, str(r))
     check('normal and height maps are filled', r['rough'] > 2000 and r['high'] > 500, str(r))
+
+    # LOW: the same lamp without WebGL
+    r = pg.evaluate(f"""() => {{ const G = {G}; G.setLights('low'); G.LO.hgt || G.flashes.push({{ x: 850, y: 540, z: 9, t: 2, T: 2, r: 150, c: [1, 1, 1] }}); return new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => {{
+        const P = G.lightPatch({{}}, {{ x: 850, y: 540, z: 9, r: 150, c: [1, 1, 1], o: -2, i: -2 }}, null), d = P.im.data, at = (x, y) => {{ let s = 0; for (let j = -2; j <= 2; j++) for (let i = -2; i <= 2; i++) s += d[((((y - P.y) >> 1) + j) * P.w + ((x - P.x) >> 1) + i) * 4 + 1]; return Math.round(s / 25); }};
+        const t0 = performance.now(); for (let i = 0; i < 40; i++) G.lightPatch(P, {{ x: 850, y: 540, z: 9, r: 150, c: [1, 1, 1], o: -2, i: -2 }}, null); done({{ lit: at(820, 540), shadow: at(920, 540), ms: +((performance.now() - t0) / 40).toFixed(2) }}); }}))); }}""")
+    check('LOW lights: slopes and wall shadows without WebGL', r['lit'] > 20 and r['shadow'] == 0 and r['ms'] < 8, str(r))
+    a = pg.evaluate(f"(() => {{ const m = {G}.LIT.mode; {G}.LIT.pinned = false; {G}.LIT.slow = 6; return m; }})()"); pg.wait_for_timeout(400)
+    check('too slow: LOW steps down to OFF', a == 'low' and pg.evaluate(f"{G}.LIT.mode") == 'off')
+    pg.evaluate(f"{G}.LIT.pinned = true; {G}.setLights('high')"); pg.wait_for_timeout(300); check('back to HIGH in the middle of a match', pg.evaluate(f"{G}.LIT.cap && {G}.state === 'play'"))
 
     # prints are as wide as the tracks
     w = {}
@@ -48,6 +57,8 @@ with sync_playwright() as pw:
     pg.evaluate(f"{G}.LIT.ext = {G}.LIT.cv.getContext('webgl').getExtension('WEBGL_lose_context'); {G}.LIT.ext.loseContext()"); pg.wait_for_timeout(400); off = pg.evaluate(f'!{G}.LIT.ok')
     pg.evaluate(f"{G}.buildWorld('winter')"); pg.wait_for_timeout(200); pg.evaluate(f'{G}.LIT.ext.restoreContext()'); pg.wait_for_timeout(500)
     check('survives a lost GPU context', off and pg.evaluate(f'{G}.LIT.ok'))
+    ph = b.new_context(viewport={'width': 851, 'height': 393}, device_scale_factor=2.75, is_mobile=True, has_touch=True).new_page(); ph.on('pageerror', lambda e: errs.append('phone: ' + str(e))); ph.goto(URL); ph.wait_for_timeout(900)
+    check('phone starts with LOW lights and no WebGL', ph.evaluate(f"{G}.LIT.mode === 'low' && !{G}.LIT.tried && !!{G}.LO.alb"))
     nogl = b.new_context(); nogl.add_init_script("const g = HTMLCanvasElement.prototype.getContext; HTMLCanvasElement.prototype.getContext = function (k, o) { return k === 'webgl' ? null : g.call(this, k, o); };")
     p2 = nogl.new_page(); p2.on('pageerror', lambda e: errs.append('no webgl: ' + str(e))); p2.goto(URL); p2.wait_for_timeout(900); p2.evaluate(f"{G}.deploy('medium')"); p2.wait_for_timeout(700)
     check('plays without WebGL', p2.evaluate(f"{G}.state === 'play' && !{G}.LIT.ok"))
