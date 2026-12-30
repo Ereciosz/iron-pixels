@@ -1,5 +1,10 @@
 # Changelog
 
+## v19.2: phone fixes
+- Fix: on some phone browsers every tap counted twice and the screen flickered between the phone and the PC layout. These browsers send a fake mouse click after each touch; the game now ignores it. A real mouse still works.
+- Firefox: much faster. Its GPU canvas is slow at drawing many small pictures, so the game now asks it to draw on the CPU. Test in Firefox with the GPU canvas forced on: 55 fps before, 208 to 236 after.
+- Firefox starts with LOW lights on PC too, because HIGH is slow there. The menu can still switch to HIGH.
+
 ## v19.1: light that runs on phones
 - New light mode **LOW**, the default on phones. It looks nearly the same as HIGH (slopes, shadows, headlights, fires), but needs no WebGL: each light is a small picture that is computed once and then only fades. In my test it adds 1 to 2 ms per frame to v18.2; the first version added 10 to 17 ms.
 - **HIGH** (the full normal-map version) is the default on PC only. The menu switches HIGH, LOW and OFF. If the game runs too slowly for four seconds, it goes one step down by itself.

@@ -125,6 +125,11 @@ with sync_playwright() as pw:
     ph.goto(URL); ph.wait_for_timeout(1000); ph.evaluate(f"{G}.deploy('medium')"); ph.wait_for_timeout(1500)
     check('phone layout boots', ph.evaluate(f'{G}.state') == 'play')
     ph.screenshot(path=str(OUT / 'phone.png'))
+    # phone browsers send a fake mouse click after a touch: it must not click twice or switch to the PC layout
+    bx = ph.evaluate('innerWidth') - 30; ph.touchscreen.tap(bx, 14); ph.wait_for_timeout(120); a = ph.evaluate(f'[{G}.isTouch, {G}.pauseOpen]')
+    ph.evaluate("""x => { const c = document.getElementById('c'); for (const wait of [0, 900]) setTimeout(() => { for (const n of ['mousemove', 'mousedown', 'mouseup']) c.dispatchEvent(new MouseEvent(n, { clientX: x, clientY: 14, button: 0, bubbles: true, cancelable: true })); }, wait); }""", bx); ph.wait_for_timeout(1200)
+    check('fake mouse clicks after a touch are ignored', a == [True, True] and ph.evaluate(f'[{G}.isTouch, {G}.pauseOpen]') == [True, True], str(a))
+    ph.mouse.click(bx, 200); ph.wait_for_timeout(150); check('a real mouse still switches to the PC layout', not ph.evaluate(f'{G}.isTouch'))
 
     check('no page errors', not errs, '; '.join(errs[:3]))
     b.close()
