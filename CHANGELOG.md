@@ -1,5 +1,13 @@
 # Changelog
 
+## v19.4: new ways to drive on a phone
+- MENU, MATCH, **DRIVE** switches between three modes. The game remembers your choice.
+  - **FIXED:** the stick stays in the corner, as before (default).
+  - **FLOATING:** the stick appears wherever your left thumb lands and follows it.
+  - **CRUISE:** swipe a direction and let go, and the tank keeps driving. Tap the stick to stop. It also stops by itself when something blocks the way.
+- In the new modes a short tap on the left side still locks a target. Dragging the aim works on the right side only.
+- The phone checks have their own test file, `tests/phone.py`.
+
 ## v19.3: tidy menus, weather from the seed
 - **Menu:** settings are sorted into DISPLAY, SOUND and MATCH, with RESUME and GARAGE as two big buttons side by side at the bottom. GARAGE now asks before it ends the match.
 - **Debug menu:** same look, sorted into CHEATS, PLAYER, ENEMIES and MATCH, with shorter names. Switches show ON or OFF. New: RAIN switch. BACK TO MENU returns to the menu.

@@ -119,30 +119,6 @@ with sync_playwright() as pw:
     check('buildings lean away from the screen centre', r['east']['r'] > lean and r['east']['l'] < 1 and r['west']['l'] > lean and r['west']['r'] < 1 and r['north']['t'] > r['mid']['t'] > r['south']['t'] > 3, str(r))
     check('no gaps between building layers', all(r[k]['holes'] == 0 for k in ('mid', 'east', 'west', 'north', 'south')), str(r))
 
-    # phone layout
-    ph = b.new_context(viewport={'width': 851, 'height': 393}, device_scale_factor=2.75, is_mobile=True, has_touch=True).new_page()
-    ph.on('pageerror', lambda e: errs.append('phone: ' + str(e)))
-    ph.goto(URL); ph.wait_for_timeout(1000); ph.evaluate(f"{G}.deploy('medium')"); ph.wait_for_timeout(1500)
-    check('phone layout boots', ph.evaluate(f'{G}.state') == 'play')
-    ph.screenshot(path=str(OUT / 'phone.png'))
-    # menus: every button fits on the screen at every UI size, RESUME and GARAGE are neighbours, taps do what the label says
-    btn = lambda lab: ph.evaluate(f"(() => {{ const b = {G}.buttons.find(b => b.label === '{lab}'), k = innerWidth / {G}.view[0]; return b && [(b.x + b.w / 2) * k, (b.y + b.h / 2) * k, b.x, b.y, b.w]; }})()")
-    def tap(lab): b = btn(lab); ph.touchscreen.tap(b[0], b[1]); ph.wait_for_timeout(150)
-    bad = []
-    for size in range(3):
-        for menu in ('MENU', 'DEBUG MENU'):
-            tap(menu); r = ph.evaluate(f"(() => {{ const [w, h] = {G}.view, B = {G}.buttons.filter(b => b.label); return B.filter(b => b.x < 0 || b.y < 0 || b.x + b.w > w || b.y + b.h > h || b.h < 11 || b.label.length * 4 > b.w).map(b => b.label); }})()"); bad += [f'{size} {x}' for x in r]
-            if menu == 'MENU': a, c = btn('RESUME'), btn('GARAGE'); bad += [] if a[3] == c[3] and 0 < c[2] - a[2] - a[4] < 8 else ['not side by side']
-        tap('FAST ENGINE: OFF'); bad += [] if ph.evaluate(f'{G}.dbg.accel') else ['toggle']
-        tap('FAST ENGINE: ON'); tap('RESUME'); ph.evaluate(f'{G}.cycleUiSize()'); ph.wait_for_timeout(150)
-    check('menu buttons fit at every UI size', not bad, str(bad))
-    tap('MENU'); tap('GARAGE'); a = ph.evaluate(f'{G}.quitAsk'); tap('STAY'); check('GARAGE asks before leaving', a and ph.evaluate(f"{G}.state === 'play' && !{G}.quitAsk"))
-    # phone browsers send a fake mouse click after a touch: it must not click twice or switch to the PC layout
-    bx = ph.evaluate('innerWidth') - 30; ph.touchscreen.tap(bx, 14); ph.wait_for_timeout(120); a = ph.evaluate(f'[{G}.isTouch, {G}.pauseOpen]')
-    ph.evaluate("""x => { const c = document.getElementById('c'); for (const wait of [0, 900]) setTimeout(() => { for (const n of ['mousemove', 'mousedown', 'mouseup']) c.dispatchEvent(new MouseEvent(n, { clientX: x, clientY: 14, button: 0, bubbles: true, cancelable: true })); }, wait); }""", bx); ph.wait_for_timeout(1200)
-    check('fake mouse clicks after a touch are ignored', a == [True, True] and ph.evaluate(f'[{G}.isTouch, {G}.pauseOpen]') == [True, True], str(a))
-    ph.mouse.click(bx, 200); ph.wait_for_timeout(150); check('a real mouse still switches to the PC layout', not ph.evaluate(f'{G}.isTouch'))
-
     check('no page errors', not errs, '; '.join(errs[:3]))
     b.close()
 

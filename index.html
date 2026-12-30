@@ -2217,7 +2217,7 @@ function showBanner(text, dur, col = '#f2e08a') { banner = { text, t: dur, col }
 function spawnPlayer() {
   const [sx, sy, sa] = curMap.spawn;
   player = makeTank(story ? upClass() : playerBase(selClass), sx, sy, sa, true); player.spawnT = 2.5; initAmmo(player);
-  touch.aim = { dx: 80, dy: 0 }; touch.stickId = touch.aimId = touch.fireId = touch.aimStickId = null; touch.stickFire = false; touch.pend = null; lock = null; manualT = 0; moveOrder = null;
+  touch.aim = { dx: 80, dy: 0 }; touch.stickId = touch.aimId = touch.fireId = touch.aimStickId = null; touch.stickFire = false; touch.pend = touch.cruise = null; lock = null; manualT = 0; moveOrder = null;
   cam.x = player.x; cam.y = player.y;
   refreshTanks();
 }
@@ -2801,10 +2801,39 @@ function onPointerDown(x, y, tch) {
 // Touch: fixed stick in the bottom-left drives only while your thumb is on it (direction in screen space).
 // Touching anywhere else sets an aim offset relative to the tank, which follows the tank as it drives.
 const STICK_R = 28;
-const touch = { stickId: null, dx: 0, dy: 0, aimId: null, fireId: null, aim: { dx: 80, dy: 0 }, pendingFS: false, aimStickId: null, adx: 0, ady: 0, stickFire: false };
+const touch = { stickId: null, dx: 0, dy: 0, aimId: null, fireId: null, aim: { dx: 80, dy: 0 }, pendingFS: false, aimStickId: null, adx: 0, ady: 0, stickFire: false,
+  sx: 0, sy: 0, moved: false, cruise: null };   // sx, sy: centre of the drive stick; moved: the thumb has steered; cruise: { dx, dy } keeps driving without a thumb
 const fireBtn = () => aimMode === 'stick' ? { x: VW - 112, y: VH - 30, r: 19 } : { x: VW - 34, y: VH - 34, r: 24 };
 const stickHome = () => ({ x: 48, y: VH - 50 });
 const aimStickHome = () => ({ x: VW - 48, y: VH - 50 });
+// Drive modes. fixed: the stick stays in its corner. floating: it appears under the left thumb and follows it. cruise: floating, and the tank
+// keeps the last direction after you let go, until you tap the stick (or swipe back to its centre).
+const DRIVE_MODES = ['fixed', 'floating', 'cruise'];
+let driveMode = 'fixed'; try { const v = localStorage.getItem('ironpixels_drive'); if (DRIVE_MODES.includes(v)) driveMode = v; } catch (e) {}
+function setDrive(m) { driveMode = m; touch.stickId = touch.cruise = null; try { localStorage.setItem('ironpixels_drive', m); } catch (e) {} }
+function cycleDrive() {
+  setDrive(DRIVE_MODES[(DRIVE_MODES.indexOf(driveMode) + 1) % 3]);
+  showBanner({ fixed: 'DRIVE: STICK IN THE CORNER', floating: 'DRIVE: TOUCH ANYWHERE ON THE LEFT', cruise: 'DRIVE: SWIPE ON THE LEFT, TAP THE STICK TO STOP' }[driveMode], 3); SFX.ui();
+}
+const onStick = (x, y) => { const h = stickHome(); return Math.hypot(x - h.x, y - h.y) < STICK_R + 20; };
+function stickDown(id, x, y) {   // true when this finger now steers
+  const fixed = driveMode === 'fixed'; if (touch.stickId !== null) return onStick(x, y); if (!onStick(x, y) && (fixed || x > VW * 0.4)) return false;
+  const h = stickHome(); touch.stickId = id; touch.sx = fixed ? h.x : x; touch.sy = fixed ? h.y : y; touch.dx = x - touch.sx; touch.dy = y - touch.sy; touch.moved = fixed; return true;
+}
+function stickMove(x, y) {
+  let dx = x - touch.sx, dy = y - touch.sy; const d = Math.hypot(dx, dy); if (d > 6) touch.moved = true;
+  if (driveMode !== 'fixed' && d > STICK_R) { const k = 1 - STICK_R / d; touch.sx += dx * k; touch.sy += dy * k; dx -= dx * k; dy -= dy * k; }   // the stick follows the thumb
+  touch.dx = dx; touch.dy = dy;
+}
+function stickUp() {
+  touch.stickId = null; const x = touch.sx + touch.dx, y = touch.sy + touch.dy;
+  if (!touch.moved) { if (touch.cruise && onStick(x, y)) { touch.cruise = null; SFX.ui(); } else if (!onStick(x, y)) aimTap(x, y); return; }   // a short tap still picks a target
+  touch.cruise = driveMode === 'cruise' && Math.hypot(touch.dx, touch.dy) > STICK_R * 0.35 ? { dx: touch.dx, dy: touch.dy, x: player.x, y: player.y, t: 0 } : null;
+}
+function cruiseCheck(p, thr, dt) {   // give up when something blocks the way
+  const c = touch.cruise; if (!c || touch.stickId !== null) return; c.t = thr ? c.t + dt : 0;
+  if (!c.t) { c.x = p.x; c.y = p.y; } else if (c.t > 1.5) { if (Math.hypot(p.x - c.x, p.y - c.y) < 4) touch.cruise = null; c.x = p.x; c.y = p.y; c.t = 0; }
+}
 const AIM_MODES = ['assist', 'stick', 'precise'];
 function cycleAim() { aimMode = AIM_MODES[(AIM_MODES.indexOf(aimMode) + 1) % 3]; lock = null; manualT = 0; SFX.ui(); }
 function setTouchAim(x, y) {
@@ -2853,9 +2882,9 @@ cvs.addEventListener('touchstart', e => {
     mouse.x = x; mouse.y = y;
     if (state === 'garage') { onPointerDown(x, y, true); continue; }
     if (onPointerDown(x, y, true)) continue;
-    const fb = fireBtn(), sh = stickHome(), ah = aimStickHome();
+    const fb = fireBtn(), ah = aimStickHome();
     if (Math.hypot(x - fb.x, y - fb.y) < fb.r + 6) { touch.fireId = t.identifier; wantFire = 0.25; continue; }
-    if (Math.hypot(x - sh.x, y - sh.y) < STICK_R + 20) { if (touch.stickId === null) { touch.stickId = t.identifier; touch.dx = x - sh.x; touch.dy = y - sh.y; } continue; }
+    if (stickDown(t.identifier, x, y)) continue;
     if (aimMode === 'stick' && Math.hypot(x - ah.x, y - ah.y) < STICK_R + 14) { if (touch.aimStickId === null) { touch.aimStickId = t.identifier; setAimStick(x - ah.x, y - ah.y); } continue; }
     touch.aimId = t.identifier; touch.pend = { x, y, t0: time, moved: false, ordered: false };
   }
@@ -2864,7 +2893,7 @@ cvs.addEventListener('touchmove', e => {
   if (e.cancelable) e.preventDefault(); lastTouch = performance.now();
   for (const t of e.changedTouches) {
     const x = t.clientX * DPR / UIPX, y = t.clientY * DPR / UIPX;
-    if (t.identifier === touch.stickId) { const sh = stickHome(); touch.dx = x - sh.x; touch.dy = y - sh.y; }
+    if (t.identifier === touch.stickId) stickMove(x, y);
     else if (t.identifier === touch.aimStickId) { const ah = aimStickHome(); setAimStick(x - ah.x, y - ah.y); }
     else if (t.identifier === touch.aimId) {
       const pd = touch.pend; if (!pd || pd.ordered) continue;
@@ -2876,7 +2905,7 @@ cvs.addEventListener('touchmove', e => {
 const touchEnd = e => {
   if (e.cancelable) e.preventDefault(); lastTouch = performance.now();
   for (const t of e.changedTouches) {
-    if (t.identifier === touch.stickId) touch.stickId = null;
+    if (t.identifier === touch.stickId) stickUp();
     if (t.identifier === touch.aimId) { const pd = touch.pend; if (pd && !pd.moved && !pd.ordered) aimTap(pd.x, pd.y); touch.pend = null; touch.aimId = null; }
     if (t.identifier === touch.fireId) touch.fireId = null;
     if (t.identifier === touch.aimStickId) { touch.aimStickId = null; touch.stickFire = false; touch.adx = touch.ady = 0; }
@@ -3991,7 +4020,7 @@ function orderMove(wx, wy) {
   const p = player; if (!p || p.dead) return;
   const path = findPath(p.x, p.y, wx, wy);
   if (!path) { showBanner("CAN'T DRIVE THERE", 1.2, '#ff8a6a'); return; }
-  moveOrder = { x: wx, y: wy, path, stuckT: 0, lx: p.x, ly: p.y, t: time }; SFX.ui();
+  moveOrder = { x: wx, y: wy, path, stuckT: 0, lx: p.x, ly: p.y, t: time }; touch.cruise = null; SFX.ui();
 }
 function followOrder(p, dt) {
   const o = moveOrder, path = o.path;
@@ -4019,12 +4048,13 @@ function updatePlayer(dt) {
     // long-press on the map = move order (pathfinding drives you there)
     const pd = touch.pend;
     if (pd && !pd.moved && !pd.ordered && time - pd.t0 >= HOLD_T) { pd.ordered = true; orderMove(pd.x * UIPX / WPX + camX, pd.y * UIPX / WPX + camY); }
-    if (touch.stickId !== null) {
+    const st = touch.stickId !== null && touch.moved ? touch : touch.cruise;
+    if (st) {
       moveOrder = null;
       // full throttle at 75% deflection; steer in arcs while driving, pivot only for sharp turns
-      const mag = Math.min(1, Math.hypot(touch.dx, touch.dy) / (STICK_R * 0.75));
+      const mag = Math.min(1, Math.hypot(st.dx, st.dy) / (STICK_R * 0.75));
       if (mag > 0.18) {
-        const d = wrapA(Math.atan2(touch.dy, touch.dx) - p.angle);
+        const d = wrapA(Math.atan2(st.dy, st.dx) - p.angle);
         if (p.touchRev) { if (Math.abs(wrapA(d + Math.PI)) > Math.PI * 0.45) p.touchRev = false; }
         else if (Math.abs(d) > Math.PI * 0.75) p.touchRev = true;
         const hd = p.touchRev ? wrapA(d + Math.PI) : d;
@@ -4033,6 +4063,7 @@ function updatePlayer(dt) {
         thr = (p.touchRev ? -1 : 1) * mag * (al > 0.3 ? Math.min(1, al * 1.3) : 0);
       }
     } else if (moveOrder) [thr, trn] = followOrder(p, dt);
+    cruiseCheck(p, thr, dt);
   } else if (thr || trn) moveOrder = null;
   else if (moveOrder) [thr, trn] = followOrder(p, dt);
   driveTank(p, thr, trn, dt);
@@ -4935,17 +4966,17 @@ function drawHUD() {
       const f = clamp((time - pd.t0 - 0.12) / (HOLD_T - 0.12), 0, 1), n = 28;
       if (f > 0) { g.fillStyle = '#8cff7a'; for (let i = 0; i < n * f; i++) { const a = -Math.PI / 2 + i / n * TAU; g.fillRect(Math.round(pd.x + Math.cos(a) * 11), Math.round(pd.y + Math.sin(a) * 11), 2, 2); } }
     }
-    const act = touch.stickId !== null, home = stickHome();
+    const thumb = touch.stickId !== null, act = thumb || !!touch.cruise, home = thumb ? { x: touch.sx, y: touch.sy } : stickHome(), st = thumb ? touch : touch.cruise;
     g.globalAlpha = act ? 0.95 : 0.6;
     g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.arc(home.x, home.y, STICK_R, 0, TAU); g.fill();
     pxCircle(g, home.x, home.y, STICK_R, '#dcd4a8');
     g.fillStyle = '#dcd4a8'; for (let i = 0; i < 8; i++) { const a = i / 8 * TAU; g.fillRect(Math.round(home.x + Math.cos(a) * (STICK_R - 4)), Math.round(home.y + Math.sin(a) * (STICK_R - 4)), 1, 1); }
     let kx = home.x, ky = home.y;
-    if (act) { const d = Math.hypot(touch.dx, touch.dy), s = d > STICK_R ? STICK_R / d : 1; kx += touch.dx * s; ky += touch.dy * s; }
+    if (act) { const d = Math.hypot(st.dx, st.dy), s = d > STICK_R ? STICK_R / d : 1; kx += st.dx * s; ky += st.dy * s; }
     g.fillStyle = '#000'; g.fillRect(Math.round(kx) - 5, Math.round(ky) - 5, 11, 11);
     g.fillStyle = act ? '#e6cf6a' : '#8f8a6a'; g.fillRect(Math.round(kx) - 4, Math.round(ky) - 4, 9, 9);
     g.fillStyle = 'rgba(255,255,255,0.4)'; g.fillRect(Math.round(kx) - 4, Math.round(ky) - 4, 9, 1);
-    if (!act) drawText(g, 'DRIVE', home.x - textW('DRIVE') / 2, home.y + STICK_R + 4, '#dcd4a8');
+    if (!thumb) { const l = touch.cruise ? 'TAP TO STOP' : driveMode === 'cruise' ? 'CRUISE' : 'DRIVE'; drawText(g, l, home.x - textW(l) / 2, home.y + STICK_R + 4, touch.cruise ? '#ffd080' : '#dcd4a8'); }
     if (aimMode === 'stick') {
       const ah = aimStickHome(), aact = touch.aimStickId !== null;
       g.globalAlpha = aact ? 0.95 : 0.6;
@@ -5002,6 +5033,7 @@ function drawPauseMenu(g, T) {
       ['MUSIC: ' + onOff(MUS.on), toggleMusic, { key: 'N' }]
     ]],
     ['MATCH', [
+      T && ['DRIVE: ' + driveMode.toUpperCase(), cycleDrive],
       T && ['AIM: ' + aimMode.toUpperCase(), cycleAim],
       !story && !guest && ['RESET TARGETS', () => { pauseOpen = false; resetTargets(); }, { key: 'R' }],
       !guest && ['DEBUG MENU', () => { pauseOpen = false; dbg.open = true; }, { key: 'F9' }]
@@ -5762,7 +5794,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__game = { get isTouch() { return isTouch; }, get pauseOpen() { return pauseOpen; }, LIT, LO, setLights, lightPatch, fps, flashes, collectLights, wx, get buttons() { return uiButtons; }, get view() { return [VW, VH]; }, cycleUiSize, rollWeather,  addMark, get marks() { return { x: tmX, k: tmK, i: tmI }; }, get mapName() { return curMap.name; }, waterAt, DRY, WADE, get storySave() { return storySave; }, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
+window.__game = { get isTouch() { return isTouch; }, get pauseOpen() { return pauseOpen; }, LIT, LO, setLights, lightPatch, fps, flashes, collectLights, wx, get buttons() { return uiButtons; }, setDrive, get driveMode() { return driveMode; }, get view() { return [VW, VH]; }, cycleUiSize, rollWeather,  addMark, get marks() { return { x: tmX, k: tmK, i: tmI }; }, get mapName() { return curMap.name; }, waterAt, DRY, WADE, get storySave() { return storySave; }, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
   get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, showEnemy };
 }
 // installable app + offline play when hosted over https (GitHub Pages); ignored everywhere else

@@ -39,13 +39,13 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
 - **Light and weather:** normal-mapped lights with real shadows (muzzle flashes, explosions, fires, headlights), snow, and rain that depends on the map seed. The menu has HIGH (PC), LOW (phones) and OFF.
 - **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
 - **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
-- **Phone controls:** drive stick, 3 aim modes, hold-to-move, pause menu and a UI size setting.
+- **Phone controls:** 3 drive modes (fixed stick, floating stick, cruise), 3 aim modes, hold-to-move, pause menu and a UI size setting.
 
 ## Controls
 
 | | PC | Phone |
 |---|---|---|
-| Drive | WASD | left stick, or hold a spot on the map |
+| Drive | WASD | left stick (3 drive modes in the menu), or hold a spot on the map |
 | Aim | mouse or arrow keys | tap or drag (3 aim modes in the menu) |
 | Fire | left click or Space | FIRE button |
 | Ammo | 1 / 2 / 3 | ammo buttons |
