@@ -1,5 +1,12 @@
 # Changelog
 
+## v19.3: tidy menus, weather from the seed
+- **Menu:** settings are sorted into DISPLAY, SOUND and MATCH, with RESUME and GARAGE as two big buttons side by side at the bottom. GARAGE now asks before it ends the match.
+- **Debug menu:** same look, sorted into CHEATS, PLAYER, ENEMIES and MATCH, with shorter names. Switches show ON or OFF. New: RAIN switch. BACK TO MENU returns to the menu.
+- **PC:** only MENU and GARAGE stay in the top right corner; the rest is in the menu, with its keyboard keys. All keys still work.
+- **Weather:** Ruined City and the swamp are rainy about half of the time. The same seed always gives the same weather. Classic maps have no seed, so they roll for each match. The garage shows RAIN next to the seed. A dry city is sunny, without headlights.
+- Clean-up: one button and one menu window for all menus, one function that starts a match, unused code removed.
+
 ## v19.2: phone fixes
 - Fix: on some phone browsers every tap counted twice and the screen flickered between the phone and the PC layout. These browsers send a fake mouse click after each touch; the game now ignores it. A real mouse still works.
 - Firefox: much faster. Its GPU canvas is slow at drawing many small pictures, so the game now asks it to draw on the CPU. Test in Firefox with the GPU canvas forced on: 55 fps before, 208 to 236 after.

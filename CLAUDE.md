@@ -28,7 +28,8 @@ Key facts:
   - New light: push to `flashes`, or add it in both `collectLights()` and `drawLightsLow()`. New prop or sprite: fill its normals with `encN()`. No WebGL and a lost context must keep working.
   - Owner's results with v19.1 on the phone: Chromium 90 fps, even HIGH runs well; Firefox 20 to 30 fps (fixed in v19.2 with `C2D`).
   - `frame()` skips every other frame on 120 Hz touch screens. FPS METER is in the debug menu.
-- **Weather:** `WEATHER` per style, `drawPrecip()` scrolls a few tiles (many small shapes in one path are slow on phones). Looks only. `AMBIENT` dims the daylight and turns headlights on.
+- **Menus:** `drawMenu()` (columns of items plus a row of big buttons) and `drawButton()` draw all menus; add an item in `drawPauseMenu()` or `drawDebugMenu()`. The smoke test checks that all buttons fit on a phone at every UI size.
+- **Weather:** `WEATHER` per style, `rollWeather()` sets `wx.rain` from the map seed (classic maps: random per match), `daylight()` gives the dimming, `drawPrecip()` scrolls a few tiles (many small shapes in one path are slow on phones). Looks only. `AMBIENT` dims the daylight and turns headlights on.
 - **Track prints:** `addMark(x, y, angle, width)`, stamps from `markAtlas()`.
 - **`CLASSES`** holds the shared stats. **`PLAYER_TUNE` + `playerBase()`** add player-only tweaks (heavy-tank buff). Enemy-only vehicles: `CLASSES.spg` and `CLASSES.recon`.
 - **Per-class ammo** is in `CLASSES.<k>.ammo`, and `AM(t, i)` looks it up. Limited shells use `max`, counted in `t.ammoLeft`.

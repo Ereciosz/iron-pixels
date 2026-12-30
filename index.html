@@ -360,7 +360,7 @@ function renderField(F, ang, q = 1, ss = 2, phase = 0, lean = 0) {   // lean: si
     for (let k = k0; k <= k1; k++, mx += dix, my += diy, z -= dz) {
       const ix = mx | 0, iy = my | 0; if (mx < 0 || my < 0 || ix >= W || iy >= H) continue;
       const id = iy * W + ix, h = hi[id]; if (h === 0 || z > h || z < lo[id] - 0.01) continue;
-      let r, g, b, L, ux = 0, uy = 0; const i3 = id * 3, gx = nx[id], gy = ny[id];
+      let r, g, b, L, ux, uy; const i3 = id * 3, gx = nx[id], gy = ny[id];
       const m = Math.hypot(gx, gy) || 1e-6;
       if (z > h - dz * 1.05 || k === 0 || m < 3) {   // top or sloped surface
         const lim = z > h - dz * 1.05 ? 1.15 : 1.7, cl = m > lim ? lim / m : 1, ax = gx * cl, ay = gy * cl, dt = (ax * lx + ay * ly + lz) / Math.sqrt(1 + ax * ax + ay * ay);
@@ -1709,7 +1709,7 @@ function bakeShadows() {   // static shadows go into the ground once: a soft con
   g.globalAlpha = 0.4; g.drawImage(sh, 0, 0); g.globalAlpha = 1; sh.width = sh.height = 0;
 }
 function buildWorld(key) {
-  const m = ensureMap(key); curMap = m; mapKey = key; MUS.step = 0; previewCache = null;
+  const m = ensureMap(key); curMap = m; mapKey = key; MUS.step = 0; previewCache = null; rollWeather();
   solids = []; crates.length = 0; bushes.length = 0; flyers.length = 0;
   scorches.length = 0; parts.length = 0; shells.length = 0; texts.length = 0; tmT.fill(-1e9);
   terrain = genTerrain(m);
@@ -1983,7 +1983,7 @@ const SONGS = {
       if (e === 0) mTone('triangle', this.bass[bar], t, q * 1.8, 0.26);
       if (e === 2 || e === 4) { mTone('triangle', ch[1] - 12, t, q * 0.9, 0.07); mTone('triangle', ch[2] - 12, t, q * 0.9, 0.07); }
     },
-    drums(e, bar, t, q) {
+    drums(e, bar, t) {
       if (e === 0 && bar % 2 === 0) mKick(t, 95, 58, 0.2, 0.5);
       if (e & 1) mNoise(t, 0.06, 0.016, 9000, 'highpass');
       if (bar === 7 && e === 4) mNoise(t, 0.7, 0.03, 6000, 'highpass');
@@ -2043,7 +2043,7 @@ SONGS.swamp = {
         [60,0,64,0,67,0,0,0],[66,0,62,0,69,0,0,0],[64,0,0,0,67,0,70,69],[66,0,0,63,0,0,0,0]],
   chords: [],
   bassFn(e, bar, t, q) { const r = this.bass[bar]; if (e === 0) mTone('triangle', r, t, q * 2.4, 0.26); if (e === 3) mTone('triangle', r, t, q * 0.8, 0.16); if (e === 4) mTone('triangle', r + 7, t, q * 1.6, 0.18); if (e === 7) mTone('triangle', r + 10, t, q * 0.8, 0.12); },
-  drums(e, bar, t, q) {
+  drums(e, bar, t) {
     if (e === 0) mKick(t, 92, 46, 0.26, 0.22); if (e === 4) mNoise(t, 0.09, 0.05, 1500, 'bandpass'); if (e % 2 === 0) mNoise(t, 0.05, 0.014, 6500, 'highpass');
     if (Math.random() < 0.05) { const f = rand(150, 210); for (let i = 0; i < 3; i++) mHz('square', f, t + i * 0.07, 0.05, 0.012); } if (Math.random() < 0.03) mHz('sine', rand(900, 1500), t, 0.09, 0.02);
   }
@@ -2221,6 +2221,7 @@ function spawnPlayer() {
   cam.x = player.x; cam.y = player.y;
   refreshTanks();
 }
+function startMatch(n) { spawnTargets(); shells.length = 0; texts.length = 0; stats = newStats(); state = 'play'; lives = n; spawnPlayer(); wantFire = 0; }
 function deploy(k) {
   if (loading) return;
   if (playMode === 'story') { startStory(k); return; }
@@ -2228,8 +2229,7 @@ function deploy(k) {
   if (playMode === 'coop' && !(NET.role === 'host' && NET.connected)) { NET.myCls = k; selClass = k; netOpenLobby(); return; }
   story = null;
   audioInit(); SFX.ui(); selClass = k;
-  spawnTargets(); shells.length = 0; texts.length = 0; stats = newStats();
-  state = 'play'; lives = MAX_LIVES; spawnPlayer(); wantFire = 0;
+  startMatch(MAX_LIVES);
   peer = null;
   if (playMode === 'coop' && NET.role === 'host' && NET.connected) { lives = MAX_LIVES + 1; netSpawnPeer(false); }
   showBanner(curMap.name + ' - ' + (peer ? 'CO-OP' : mode === 'combat' ? 'COMBAT' : 'TRAINING'), 2.4);
@@ -2239,12 +2239,13 @@ function resetTargets() {
   spawnTargets(); texts.length = 0; stats = newStats(); SFX.ui(); showBanner('TARGETS RESET', 1.5);
   lives = peer ? MAX_LIVES + 1 : MAX_LIVES; if (state === 'dead') respawn();
 }
-function restartRun() { if (playMode === 'coop' && NET.role === 'host' && NET.connected) { netStartGame(); return; } if (story && story.endless) startEndless(story.cls); else if (story) startStory(story.cls); else deploy(selClass); }
+function restartRun() { if (playMode === 'coop' && NET.role === 'host' && NET.connected) { netStartGame(); return; } if (!curMap.generated) rollWeather(); if (story && story.endless) startEndless(story.cls); else if (story) startStory(story.cls); else deploy(selClass); }
 function respawn() { if (state !== 'dead' || NET.role === 'guest') return; if (lives <= 0 && peer && !peer.dead) return; if (lives <= 0) { restartRun(); return; } state = 'play'; spawnPlayer(); SFX.ui(); showBanner('RESPAWNED', 1.2); }
 function toGarage() {
   pauseOpen = false; dbg.open = false; quitAsk = false;
   if (NET.role === 'guest' && NET.connected && state !== 'garage' && !NET.replaying) { netLeave(); return; }
   if (NET.role === 'host' && NET.connected && state !== 'garage') { netSend(NET.dcR, { T: 'end' }); NET.lobby = true; NET.step = 'ready'; peer = null; }
+  if (!curMap.generated) rollWeather();
   state = 'garage'; upMenu = null; allies = []; SFX.ui(); engineUpdate(false, null, 0, 0); refreshTanks(); for (const e of enemies) e.vis = true; }
 function selectMap(d) {
   if (loading) return;
@@ -2513,8 +2514,7 @@ function saveBestEndless() {
 function startEndless(k) {
   playMode = 'endless'; mode = 'combat'; audioInit(); SFX.ui(); selClass = k; upMenu = null; peer = null;
   story = { endless: true, wave: 0, stage: 0, score: 0, prevAt: 0, nextAt: UP_BASE, nUp: 0, ups: {}, cls: k, lives: MAX_LIVES, pending: 0, kills: 0, swapPending: 0, breaking: false, waveT: 0, radarT: 0 };
-  spawnTargets(); shells.length = 0; texts.length = 0; stats = newStats();
-  state = 'play'; lives = MAX_LIVES; spawnPlayer(); wantFire = 0;
+  startMatch(MAX_LIVES);
   showBanner(curMap.name + ' - ENDLESS', 2.4);
 }
 function spawnWave() {
@@ -2586,8 +2586,7 @@ function enterStage() {
 }
 function beginStage() {
   audioInit(); SFX.ui(); selClass = story.cls; mode = 'combat'; upMenu = null; clearT = 0; story.pending = 0;
-  spawnTargets(); shells.length = 0; texts.length = 0; stats = newStats();
-  state = 'play'; lives = story.lives; spawnPlayer(); wantFire = 0;
+  startMatch(story.lives);
   storySave = snapStory(story.stage); writeSave(storySave);
   showBanner(`STAGE ${story.stage + 1}/${MAP_KEYS.length} - ${curMap.name}`, 3);
 }
@@ -2714,11 +2713,11 @@ addEventListener('keydown', e => {
     if (c === 'KeyN') toggleMusic();
     if (c === 'KeyF') toggleFS();
     if (state === 'garage' && NET.lobby) { if (c === 'Escape') netLeave(); if (c === 'Enter' && NET.role === 'host' && NET.step === 'ready') netStartGame(); keys[e.code] = true; return; }
-    if ((c === 'Backquote' || c === 'F9') && state !== 'garage' && NET.role !== 'guest') { dbg.open = !dbg.open; SFX.ui(); e.preventDefault(); }
+    if ((c === 'Backquote' || c === 'F9') && state !== 'garage' && NET.role !== 'guest') { dbg.open = !dbg.open; pauseOpen = quitAsk = false; SFX.ui(); e.preventDefault(); }
     if (c === 'Equal' || c === 'NumpadAdd') zoomBy(1);
     if (c === 'Minus' || c === 'NumpadSubtract') zoomBy(-1);
     if (quitAsk) { if (c === 'Enter' || c === 'KeyY') { quitAsk = false; toGarage(); } else if (c === 'Escape' || c === 'KeyN' || c === 'KeyP') { quitAsk = false; SFX.ui(); } }
-    else if (state !== 'garage' && (c === 'KeyP' || (c === 'Escape' && (pauseOpen || dbg.open)))) { if (dbg.open) dbg.open = false; else pauseOpen = !pauseOpen; SFX.ui(); }
+    else if (state !== 'garage' && (c === 'KeyP' || (c === 'Escape' && (pauseOpen || dbg.open)))) { if (dbg.open) { dbg.open = false; pauseOpen = c === 'Escape'; } else pauseOpen = !pauseOpen; SFX.ui(); }
     else if (upMenu) { if (['Digit1', 'Digit2', 'Digit3', 'Digit4'].includes(c)) pickUpgrade(+c.slice(5) - 1); if (c === 'KeyU' || c === 'Escape') { upMenu = null; SFX.ui(); } }
     else if (state === 'clear') { if (c === 'Space' || c === 'Enter') nextStage(); if (c === 'Escape') toGarage(); }
     else if (state === 'play' || state === 'dead') {
@@ -3167,7 +3166,7 @@ function drawFog(g) {
   fctx.globalCompositeOperation = 'source-over'; fctx.fillStyle = `rgb(${FOG_DIM})`; fctx.fillRect(0, 0, w, h);
   if (visPoly) paintSight(fctx, ox, oy, FOG_DIM);
   fctx.globalCompositeOperation = 'multiply'; fctx.drawImage(exCv, -ox / EXS, -oy / EXS);
-  const amb = litOn() && AMBIENT[curMap.style]; if (amb) { fctx.fillStyle = `rgb(${amb.map(v => Math.round(v * 255))})`; fctx.fillRect(0, 0, w, h); }
+  const amb = litOn() && daylight(); if (amb) { fctx.fillStyle = `rgb(${amb.map(v => Math.round(v * 255))})`; fctx.fillRect(0, 0, w, h); }
   g.save(); g.globalCompositeOperation = 'multiply'; g.imageSmoothingEnabled = true; g.drawImage(fogCv, ox - camX, oy - camY, w * EXS, h * EXS); g.restore();
 }
 function updateSpotting() {
@@ -4070,7 +4069,7 @@ function update(dt) {
   else { garageT += dt; engineUpdate(false, null, 0, 0); }
   spotAcc += dt; if (spotAcc >= 0.2 && !G) { spotAcc = 0; updateSpotting(); }
   storm.t = Math.max(0, storm.t - dt);
-  if (A.rain) { const W = WEATHER[curMap.style], v = state !== 'garage' && W && W.rain ? 0.05 * W.rain : 0; if (v !== A.rainV) { A.rainV = v; A.rain.gain.setTargetAtTime(v, A.ctx.currentTime, 0.6); } }
+  if (A.rain) { const v = state !== 'garage' ? 0.05 * wx.rain : 0; if (v !== A.rainV) { A.rainV = v; A.rain.gain.setTargetAtTime(v, A.ctx.currentTime, 0.6); } }
   for (let i = flashes.length - 1; i >= 0; i--) { flashes[i].t -= dt; if (flashes[i].t <= 0) { if (flashes[i].P && LO.pool.length < 12) LO.pool.push(flashes[i].P); flashes.splice(i, 1); } }
   if (boss && boss.diveT > 0 && Math.random() < dt * 40) addP({ x: boss.x + rand(-9, 9), y: boss.y + rand(-7, 7), vx: 0, vy: -4, life: rand(0.4, 0.9), size: rand(1, 3) | 0, drag: 1, col: FOAM, a: 0.8 });
   updateFog();
@@ -4213,6 +4212,13 @@ function drawWeather(g) {   // screen space
 }
 // rain over the city and the swamp, snow on the pass: hard little pixels in two depths, locked to the world so they slide past while driving
 const WEATHER = { city: { rain: 1 }, swamp: { rain: 0.55 }, winter: { snow: 1 } };
+// Rainy maps are wet about half of the time. A seed always gives the same weather; the classic maps have no seed, so they roll for each match.
+const RAIN_CHANCE = 0.5, wx = { rain: 0 };
+function rollWeather() {
+  const W = WEATHER[curMap.style], R = curMap.generated ? mulberry32(hashStr(mapKey + ':weather')) : Math.random, wet = R() < RAIN_CHANCE, k = 0.7 + 0.3 * R();
+  wx.rain = W && W.rain && wet ? W.rain * k : 0;
+}
+const daylight = () => wx.rain || curMap.style !== 'city' ? AMBIENT[curMap.style] : undefined;   // a dry city is a sunny city
 const WT = 256, precipTiles = {};
 function precipTile(kind) {   // one repeating picture per kind and depth: a handful of draws instead of hundreds of drops
   if (precipTiles[kind]) return precipTiles[kind]; const c = mk(WT, WT), g = c.getContext('2d', C2D), R = mulberry32(kind.length * 77 + kind.charCodeAt(kind.length - 1)), rain = kind[0] === 'r', big = kind.endsWith('1'), n = rain ? (big ? 42 : 60) : big ? 46 : 150;
@@ -4221,14 +4227,14 @@ function precipTile(kind) {   // one repeating picture per kind and depth: a han
   return (precipTiles[kind] = c);
 }
 function drawPrecip(g) {
-  const W = WEATHER[curMap.style]; if (!W) return; const wrap = (v, m) => ((v % m) + m) % m;
+  const snow = (WEATHER[curMap.style] || {}).snow, rain = wx.rain; if (!snow && !rain) return; const wrap = (v, m) => ((v % m) + m) % m;
   const tile = (kind, vx, vy, par, a) => { const T = precipTile(kind), ox = -(wrap(camX * par - vx, WT) | 0), oy = -(wrap(camY * par - vy, WT) | 0); g.globalAlpha = a; for (let y = oy; y < WVH; y += WT) for (let x = ox; x < WVW; x += WT) g.drawImage(T, x, y); };
-  if (W.rain) {
-    tile('rain0', -time * 62, time * 390, 1.08, W.rain); tile('rain1', -time * 84, time * 520, 1.25, W.rain);
-    g.globalAlpha = 0.5; g.fillStyle = '#ced8e0'; const n = Math.round(70 * W.rain * WVW * WVH / 230400);   // splashes: a drop, then a tiny ring
+  if (rain) {
+    tile('rain0', -time * 62, time * 390, 1.08, rain); tile('rain1', -time * 84, time * 520, 1.25, rain);
+    g.globalAlpha = 0.5; g.fillStyle = '#ced8e0'; const n = Math.round(70 * rain * WVW * WVH / 230400);   // splashes: a drop, then a tiny ring
     for (let i = 0; i < n; i++) { const t = time * 2.6 + hash2(i, 3), e = Math.floor(t), u = t - e; if (u > 0.3) continue; const x = wrap(hash2(e, i) * WVW - camX, WVW) | 0, y = wrap(hash2(i, e + 7) * WVH - camY, WVH) | 0; if (u < 0.12) g.fillRect(x, y - 1, 1, 2); else { g.fillRect(x - 2, y, 1, 1); g.fillRect(x + 2, y, 1, 1); g.fillRect(x - 1, y - 1, 3, 1); g.fillRect(x - 1, y + 1, 3, 1); } }
   }
-  if (W.snow) { const s = Math.sin(time * 0.8) * 7; tile('snow0', s - time * 13, time * 27, 1.05, 1); tile('snow2', -s * 0.7 - time * 19, time * 38, 1.15, 1); tile('snow1', s * 1.3 - time * 26, time * 52, 1.3, 1); }
+  if (snow) { const s = Math.sin(time * 0.8) * 7; tile('snow0', s - time * 13, time * 27, 1.05, 1); tile('snow2', -s * 0.7 - time * 19, time * 38, 1.15, 1); tile('snow1', s * 1.3 - time * 26, time * 52, 1.3, 1); }
   g.globalAlpha = 1;
 }
 function drawGlints(g) {   // moving light on open water
@@ -4266,7 +4272,7 @@ function collectLights() {
   for (const f of flares) add(f.x, f.y, 90, f.r * 1.05, [0.85, 0.78, 0.5], Math.min(1, f.t) * (0.8 + 0.2 * Math.sin(time * 23) * Math.sin(time * 7)), { pri: 800 });
   const fl = i => 0.85 + 0.12 * Math.sin(time * 11 + i) + 0.08 * Math.sin(time * 27 + i * 2.3);
   for (const [x, y] of curMap.fires || []) add(x, y, 12, 105, [0.95, 0.56, 0.3], fl(x));
-  const night = !!AMBIENT[curMap.style] || stormK() > 0.3;
+  const night = !!daylight() || stormK() > 0.3;
   for (const t of allTanks) {
     if (!(t === player || t.isAlly || showEnemy(t)) || !inView(t.x, t.y, 200)) continue;
     if (t.dead) { if (t.burn > 0) add(t.x, t.y, 20, 85, [0.9, 0.55, 0.32], fl(t.x) * Math.min(1, t.burn / 3)); continue; }
@@ -4379,7 +4385,7 @@ function lightPatch(P, l, own) {   // paints light l into picture P (half resolu
   P.g.putImageData(P.im, 0, 0); return P;
 }
 function drawLightsLow(g) {   // drawn on the bare ground, before tanks and houses, so those cover it
-  const night = !!AMBIENT[curMap.style] || stormK() > 0.3; let budget = 2;   // at most two new pictures per frame, so a big fight never causes a hitch
+  const night = !!daylight() || stormK() > 0.3; let budget = 2;   // at most two new pictures per frame, so a big fight never causes a hitch
   if (!LO.hgt) loHeights();
   g.globalCompositeOperation = 'lighter';
   const show = (P, k) => { if (!P || !P.w || k < 0.02) return; g.globalAlpha = Math.min(1, k); g.drawImage(P.cv, 0, 0, P.w, P.h, P.x, P.y, P.w * 2, P.h * 2); };
@@ -4400,7 +4406,7 @@ function drawLightsLow(g) {   // drawn on the bare ground, before tanks and hous
   g.globalAlpha = 1; g.globalCompositeOperation = 'source-over';
 }
 function drawLights(g, draw) {
-  const amb = AMBIENT[curMap.style]; if (amb && !fogOn()) { g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${amb.map(v => Math.round(v * 255))})`; g.fillRect(0, 0, WVW, WVH); g.globalCompositeOperation = 'source-over'; }   // with fog of war the dimming is part of the fog picture
+  const amb = daylight(); if (amb && !fogOn()) { g.globalCompositeOperation = 'multiply'; g.fillStyle = `rgb(${amb.map(v => Math.round(v * 255))})`; g.fillRect(0, 0, WVW, WVH); g.globalCompositeOperation = 'source-over'; }   // with fog of war the dimming is part of the fog picture
   if (!litHigh()) {   // LOW: the ground is lit already; a blast also brightens what stands around it
     g.globalCompositeOperation = 'lighter'; for (const f of flashes) if (f.P && f.P.w && inView(f.x, f.y, f.r)) { g.globalAlpha = 0.3 * (f.t / f.T); g.drawImage(f.P.cv, 0, 0, f.P.w, f.P.h, f.P.x - camX, f.P.y - camY, f.P.w * 2, f.P.h * 2); }
     g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; return;
@@ -4660,17 +4666,36 @@ function bar(x, y, w, h, f, col, bg = '#0e100b') {
   g.fillStyle = '#000'; g.fillRect(x - 1, y - 1, w + 2, h + 2); g.fillStyle = bg; g.fillRect(x, y, w, h);
   g.fillStyle = col; g.fillRect(x, y, fw, h); g.fillStyle = 'rgba(255,255,255,0.28)'; g.fillRect(x, y, fw, 1);
 }
+// One button for every menu. o: sel = main choice, on = switched on, warn = careful, key = keyboard hint, fs = fullscreen (needs the end of a touch)
+function drawButton(x, y, w, h, label, act, o = {}) {
+  const g = ctx, hov = !isTouch && mouse.x >= x && mouse.x < x + w && mouse.y >= y && mouse.y < y + h;
+  g.fillStyle = o.warn ? (hov ? '#5a2418' : '#2c140e') : o.sel || o.on ? '#4a5a2c' : hov ? '#3a4628' : 'rgba(18,22,13,0.9)'; g.fillRect(x, y, w, h);
+  border(x, y, w, h, o.warn ? '#d0603a' : o.on && !hov ? '#8cff7a' : o.sel || hov ? '#e6cf6a' : '#55633f');
+  const ty = y + Math.floor((h - 5) / 2); if (o.key && !isTouch) drawText(g, o.key, x + 5, ty, '#8f9a78', 1, null);
+  drawText(g, label, x + Math.round((w - textW(label)) / 2), ty, o.warn ? '#ffb090' : o.on ? '#8cff7a' : o.sel || hov ? '#fff2b0' : '#dcd4a8', 1, null);
+  return { x, y, w, h, act, label, fs: o.fs };
+}
+const buttonW = b => Math.max(b.minW || 0, textW(b.label) + 10);
 function drawButtonRow(btns, right, y, h) {
-  const g = ctx, out = []; let bx = right;
-  for (let i = btns.length - 1; i >= 0; i--) {
-    const b = btns[i], w = Math.max(b.minW || 0, textW(b.label) + 10); bx -= w;
-    const hov = !isTouch && mouse.x >= bx && mouse.x < bx + w && mouse.y >= y && mouse.y < y + h;
-    g.fillStyle = b.sel ? '#4a5a2c' : hov ? '#3a4628' : 'rgba(18,22,13,0.88)'; g.fillRect(bx, y, w, h);
-    border(bx, y, w, h, b.sel ? '#e6cf6a' : hov ? '#e6cf6a' : '#55633f');
-    drawText(g, b.label, bx + Math.round((w - textW(b.label)) / 2), y + Math.floor((h - 5) / 2), b.sel || hov ? '#fff2b0' : '#dcd4a8', 1, null);
-    out.push({ x: bx, y, w, h, act: b.act, fs: b.fs }); bx -= 4;
-  }
+  const out = []; let x = right;
+  for (let i = btns.length - 1; i >= 0; i--) { const b = btns[i], w = buttonW(b); x -= w; out.push(drawButton(x, y, w, h, b.label, b.act, b)); x -= 4; }
   return out;
+}
+function drawCentredRow(btns, y, h) { const w = btns.reduce((s, b) => s + buttonW(b) + 4, -4); uiButtons.push(...drawButtonRow(btns, Math.round((VW + w) / 2), Math.round(y), h)); }
+// A menu window: a title, columns of [heading, items], and a row of big buttons at the bottom. An item is [label, action, options].
+function drawMenu(g, T, title, sub, dim, cols, foot) {
+  const add = (x, y, w, h, [label, act, o]) => uiButtons.unshift(drawButton(x, y, w, h, o && o.on !== undefined ? label + (o.on ? ': ON' : ': OFF') : label, () => { act(); SFX.ui(); }, o));
+  cols = cols.map(([name, items]) => [name, items.filter(Boolean)]).filter(c => c[1].length);
+  const n = cols.length, gap = 5, rows = Math.max(...cols.map(c => c[1].length)), top = 27, fh = T ? 22 : 16, w = Math.min(108, Math.floor((VW - 20 - gap * (n - 1)) / n));
+  const bh = Math.min(T ? 18 : 13, Math.floor((VH - 24 - top - fh) / rows) - 3), tw = n * w + (n - 1) * gap, h = top + 9 + rows * (bh + 3) + 4 + fh + 6, x0 = Math.round((VW - tw) / 2), y0 = Math.max(2, Math.round((VH - h) / 2));
+  g.fillStyle = `rgba(6,8,5,${dim})`; g.fillRect(0, 0, VW, VH); g.fillStyle = '#0c0f09'; g.fillRect(x0 - 7, y0, tw + 14, h); panel(x0 - 7, y0, tw + 14, h);
+  uiButtons.unshift({ x: 0, y: 0, w: VW, h: VH, act: () => {} });   // clicks beside a button must not reach the HUD below
+  drawText(g, title, x0 + (tw - textW(title)) / 2, y0 + 6, '#e6cf6a', 1, null); drawText(g, sub, x0 + (tw - textW(sub)) / 2, y0 + 15, '#8f9a78', 1, null);
+  cols.forEach(([name, items], c) => {
+    const x = x0 + c * (w + gap); drawText(g, name, x + 1, y0 + top, '#a9b48c', 1, null); g.fillStyle = '#323c26'; g.fillRect(x + textW(name) + 5, y0 + top + 2, w - textW(name) - 5, 1);
+    items.forEach((it, i) => add(x, y0 + top + 9 + i * (bh + 3), w, bh, it));
+  });
+  const fw = Math.floor((tw - gap * (foot.length - 1)) / foot.length); foot.forEach((it, i) => add(x0 + i * (fw + gap), y0 + h - fh - 6, fw, fh, it));
 }
 function drawLamp(g, x, y, sc) {
   const C = { '#': '#ffb020', '*': '#fff4a0', '=': '#9a9488' };
@@ -4790,10 +4815,9 @@ function drawHUD() {
   }
   // top-left info
   const tg = enemies.filter(e => !e.c.boss), alive = tg.filter(e => !e.dead).length;
-  const tl = story && story.endless ? `LEFT ${alive}` : T ? (story ? `KILLS ${tg.length - alive}/${tg.length}` : `KILLS ${tg.length - alive}/${tg.length}  DMG ${Math.round(stats.dmg)}`) : `TARGETS DESTROYED ${tg.length - alive}/${tg.length}`;
-  if (T) drawText(g, tl, 6, 6, '#f2e08a');
-  else {
-    drawText(g, tl, 6, 6, '#f2e08a');
+  const tl = story && story.endless ? `LEFT ${alive}` : T ? `KILLS ${tg.length - alive}/${tg.length}` + (story ? '' : `  DMG ${Math.round(stats.dmg)}`) : `TARGETS DESTROYED ${tg.length - alive}/${tg.length}`;
+  drawText(g, tl, 6, 6, '#f2e08a');
+  if (!T) {
     drawText(g, `SHOTS ${stats.shots}  PEN ${stats.pens}  RICO ${stats.rics}  BLOCK ${stats.blocks}  DMG ${Math.round(stats.dmg)}  TAKEN ${stats.taken}`, 6, 14, '#c8c4ac');
     drawText(g, 'WASD DRIVE  MOUSE/ARROWS AIM  LMB/SPACE FIRE  RMB LOCK  1/2/3 AMMO', 6, 22, '#7d8a64');
   }
@@ -4807,18 +4831,9 @@ function drawHUD() {
       bar(sx0 + textW(sl) + 5, 6, T ? 30 : 40, 4, (story.score - story.prevAt) / (story.nextAt - story.prevAt), story.pending > 0 ? '#ffffff' : '#ffd84a');
     }
   }
-  // top-right buttons
-  const btns = [
-    ...(T ? [{ label: 'AIM: ' + aimMode.toUpperCase(), act: cycleAim, sel: true }] : []),
-    ...(story || NET.role === 'guest' ? [] : [{ label: T ? 'RESET' : 'R RESET', act: resetTargets }]),
-    { label: (T ? '' : 'M ') + (A.muted ? 'SND OFF' : 'SND ON'), act: toggleMute },
-    { label: (T ? '' : 'N ') + (MUS.on ? 'MUSIC ON' : 'MUSIC OFF'), act: toggleMusic },
-    { label: (T ? '' : 'F ') + (isFS() ? 'WINDOW' : 'FULLSCR'), act: toggleFS, fs: true },
-    { label: NET.role === 'guest' ? 'LEAVE' : peer ? (T ? 'LOBBY' : 'ESC LOBBY') : (T ? 'GARAGE' : 'ESC GARAGE'), act: askQuit }
-  ];
-  if (NET.role !== 'guest') btns.unshift({ label: 'DEBUG', act: () => { dbg.open = !dbg.open; SFX.ui(); }, sel: dbg.open });
-  if (!T) btns.unshift({ label: 'P MENU', act: () => { pauseOpen = !pauseOpen; SFX.ui(); }, sel: pauseOpen });
-  uiButtons.push(...drawButtonRow(T ? [{ label: 'MENU', act: () => { pauseOpen = !pauseOpen; SFX.ui(); }, sel: pauseOpen, minW: 40 }] : btns, VW - 5, 5, T ? 15 : 11));
+  // top-right buttons: everything else is in the menu
+  const menu = { label: T ? 'MENU' : 'P  MENU', act: () => { pauseOpen = !pauseOpen; SFX.ui(); }, minW: 40 };
+  uiButtons.push(...drawButtonRow(T ? [menu] : [menu, { label: 'ESC  ' + leaveLabel(), act: askQuit }], VW - 5, 5, T ? 15 : 11));
   // boss health bar
   if (boss && !boss.dead) {
     const zl = hudZone.l, zr = hudZone.r, bw = T ? clamp(zr - zl, 60, 200) : Math.min(220, VW - 120), bx = T ? Math.round(zl + (zr - zl - bw) / 2) : Math.round((VW - bw) / 2), by = T ? 34 : 40;
@@ -4964,77 +4979,68 @@ function drawHUD() {
       drawText(g, sub, (VW - textW(sub)) / 2, VH / 2 - 14, '#d8d2b8');
       for (let i = 0; i < MAX_LIVES; i++) drawHeart(g, Math.round(VW / 2 - MAX_LIVES * 3.5 + i * 7), VH / 2 - 6, i < lives ? '#ff4a3a' : '#3a2a26');
       const h = T ? 17 : 13, bb = [{ label: over ? (story && story.endless ? (T ? 'NEW RUN' : 'SPACE  NEW RUN') : story ? (T ? 'NEW CAMPAIGN' : 'SPACE  NEW CAMPAIGN') : (T ? 'RESTART' : 'SPACE  RESTART')) : (T ? 'RESPAWN' : 'SPACE  RESPAWN'), act: respawn, minW: 80 }, { label: T ? 'GARAGE' : 'ESC  GARAGE', act: toGarage, minW: 80 }];
-      const tw = bb.reduce((s, b) => s + Math.max(b.minW, textW(b.label) + 10) + 4, -4);
-      uiButtons.push(...drawButtonRow(bb, Math.round((VW + tw) / 2), Math.round(VH / 2 + 6), h));
+      drawCentredRow(bb, VH / 2 + 6, h);
     }
   }
   if (pauseOpen && !dbg.open) drawPauseMenu(g, T);
   if (quitAsk) drawQuitAsk(g, T);
-  if (dbg.open) {
-    const items = [
-      ['HEAL', () => { if (state === 'dead') { lives = Math.max(1, lives); respawn(); } player.hp = player.c.hp; player.mod = newMods(); }],
-      ['RESPAWN ENEMIES', () => { spawnEnemies(); banner = null; }],
-      ['RESPAWN PICKUPS', () => resetPickups()],
-      ['SPAWN BOSS', () => spawnBoss()],
-      ['INFINITE HEALTH', () => { dbg.god = !dbg.god; }, dbg.god],
-      ['FPS METER', () => { fps.on = !fps.on; }, fps.on],
-      ['SUPER ACCELERATION', () => { dbg.accel = !dbg.accel; }, dbg.accel],
-      ['SUPER RELOAD', () => { dbg.reload = !dbg.reload; if (dbg.reload) player.reload = 0; }, dbg.reload],
-      ['RESET SKILL COOLDOWN', () => { if (player) player.skCD = 0; }],
-      ['SPAWN WINGMAN', () => { if (player && !player.dead) spawnAlly(); }],
-      ['ALL BUFFS 30S', () => { if (player) for (const b in player.buffs) player.buffs[b] = 30; }],
-      ['SCAN ENEMIES', () => { scanT = PU.scan.dur; scanMarks = enemies.filter(e => !e.dead).map(e => ({ x: e.x, y: e.y, tag: e.c.tag })); }],
-      ['PING ENEMIES', () => { pingT = 2.5; pingMarks = enemies.filter(e => !e.dead).map(e => ({ x: e.x, y: e.y })); SFX.ping(); }],
-      ['KILL ALL ENEMIES', () => { for (const e of enemies.slice()) if (!e.dead && !e.c.boss) destroyTank(e, false); }],
-      ['+1 LIFE', () => { lives = Math.min(LIFE_MAX, lives + 1); if (story) story.lives = lives; }],
-      ...(story ? [
-        ['+1 UPGRADE POINT', () => { story.pending++; story.lastAnn = story.pending; }],
-        ['+1000 SCORE', () => addScore(1000 / (1 + 0.25 * story.stage), player)],
-        ...(story.endless ? [['SKIP WAVE', () => { for (const e of enemies.slice()) if (!e.dead) destroyTank(e, false); bossTimer = 0; }], ['+1 TANK CHANGE', () => { story.swapPending++; }]] : []),
-        ['CLEAR STAGE', () => { if (state === 'play' && !story.endless) { for (const e of enemies.slice()) if (!e.dead) destroyTank(e, false); bossTimer = 0; clearT = 0.6; dbg.open = false; } }]
-      ] : []),
-      ['CLOSE', () => { dbg.open = false; }]
-    ];
-    const bh = T ? 15 : 12, cols = items.length > 8 ? 2 : 1, rows = Math.ceil(items.length / cols), w = 110, gap = 4;
-    const tw = cols * w + (cols - 1) * gap, h = rows * (bh + 3) + 18, x00 = Math.round((VW - tw) / 2), y0 = Math.max(2, Math.round((VH - h) / 2));
-    g.fillStyle = '#0c0f09'; g.fillRect(x00 - 6, y0 - 4, tw + 12, h + 6);
-    panel(x00 - 6, y0 - 4, tw + 12, h + 6); drawText(g, 'DEBUG MENU', x00 + (tw - textW('DEBUG MENU')) / 2, y0 + 1, '#e6cf6a', 1, null);
-    items.forEach(([lab, act, on], i) => {
-      const x0 = x00 + Math.floor(i / rows) * (w + gap), y = y0 + 12 + (i % rows) * (bh + 3), hov = !T && mouse.x >= x0 && mouse.x < x0 + w && mouse.y >= y && mouse.y < y + bh;
-      g.fillStyle = on ? '#4a5a2c' : hov ? '#3a4628' : 'rgba(18,22,13,0.95)'; g.fillRect(x0, y, w, bh); border(x0, y, w, bh, on ? '#8cff7a' : hov ? '#e6cf6a' : '#55633f');
-      const l = on === undefined ? lab : lab + (on ? ': ON' : ': OFF');
-      drawText(g, l, x0 + (w - textW(l)) / 2, y + Math.floor((bh - 5) / 2), on ? '#8cff7a' : '#dcd4a8', 1, null);
-      uiButtons.unshift({ x: x0, y, w, h: bh, act: () => { act(); SFX.ui(); } });
-    });
-  }
+  if (dbg.open) drawDebugMenu(g, T);
   drawStoryOverlays(g, T);
 }
+const leaveLabel = () => NET.role === 'guest' ? 'LEAVE CO-OP' : peer ? 'LOBBY' : 'GARAGE';
+const placeLabel = () => curMap.name + '  -  ' + (story && !story.endless ? `STAGE ${story.stage + 1} OF ${MAP_KEYS.length}` : curMap.generated ? 'SEED ' + mapSeed : 'CLASSIC MAP') + (wx.rain ? '  -  RAIN' : '');
 function drawPauseMenu(g, T) {
-  const live = coopLive();
-  g.fillStyle = 'rgba(6,8,5,0.6)'; g.fillRect(0, 0, VW, VH);
-  const items = [
-    ['RESUME', () => { pauseOpen = false; }],
-    ...(T ? [['AIM: ' + aimMode.toUpperCase(), cycleAim]] : []),
-    ['SOUND: ' + (A.muted ? 'OFF' : 'ON'), toggleMute],
-    ['MUSIC: ' + (MUS.on ? 'ON' : 'OFF'), toggleMusic],
-    ['LIGHTS: ' + (LIT.mode === 'high' && !LIT.ok ? 'LOW' : LIT.mode.toUpperCase()), toggleLights],
-    [isFS() ? 'EXIT FULLSCREEN' : 'FULLSCREEN', toggleFS, true],
-    ['UI SIZE: ' + { S: 'SMALL', M: 'MEDIUM', L: 'LARGE' }[uiSize], cycleUiSize],
-    ...(NET.role !== 'guest' ? [['DEBUG MENU', () => { pauseOpen = false; dbg.open = true; }]] : []),
-    ...(!story && NET.role !== 'guest' ? [['RESET TARGETS', () => { pauseOpen = false; resetTargets(); }]] : []),
-    [NET.role === 'guest' ? 'LEAVE CO-OP' : peer ? 'BACK TO LOBBY' : 'GARAGE', () => { pauseOpen = false; toGarage(); }]
-  ];
-  const bh = T ? 16 : 12, w = 110, gap = 4, cols = items.length > 6 && VH < 300 ? 2 : 1, rows = Math.ceil(items.length / cols);
-  const tw = cols * w + (cols - 1) * gap, h = rows * (bh + 3) + 20, x00 = Math.round((VW - tw) / 2), y0 = Math.max(2, Math.round((VH - h) / 2));
-  g.fillStyle = '#0c0f09'; g.fillRect(x00 - 6, y0 - 4, tw + 12, h + 6); panel(x00 - 6, y0 - 4, tw + 12, h + 6);
-  const tt = live ? 'MENU - GAME STILL RUNNING' : 'PAUSED';
-  drawText(g, tt, x00 + (tw - textW(tt)) / 2, y0 + 1, '#e6cf6a', 1, null);
-  items.forEach(([lab, act, fs], i) => {
-    const x0 = x00 + Math.floor(i / rows) * (w + gap), y = y0 + 13 + (i % rows) * (bh + 3), hov = !T && mouse.x >= x0 && mouse.x < x0 + w && mouse.y >= y && mouse.y < y + bh;
-    g.fillStyle = i === 0 ? '#4a5a2c' : hov ? '#3a4628' : 'rgba(18,22,13,0.95)'; g.fillRect(x0, y, w, bh); border(x0, y, w, bh, i === 0 || hov ? '#e6cf6a' : '#55633f');
-    drawText(g, lab, x0 + (w - textW(lab)) / 2, y + Math.floor((bh - 5) / 2), i === 0 ? '#fff2b0' : '#dcd4a8', 1, null);
-    uiButtons.unshift({ x: x0, y, w, h: bh, fs, act: () => { act(); SFX.ui(); } });
-  });
+  const guest = NET.role === 'guest', onOff = v => v ? 'ON' : 'OFF';
+  drawMenu(g, T, coopLive() ? 'MENU - GAME STILL RUNNING' : 'PAUSED', placeLabel(), 0.6, [
+    ['DISPLAY', [
+      ['FULLSCREEN: ' + onOff(isFS()), toggleFS, { fs: true, key: 'F' }],
+      ['LIGHTS: ' + (LIT.mode === 'high' && !LIT.ok ? 'LOW' : LIT.mode.toUpperCase()), toggleLights],
+      ['UI SIZE: ' + { S: 'SMALL', M: 'MEDIUM', L: 'LARGE' }[uiSize], cycleUiSize]
+    ]],
+    ['SOUND', [
+      ['EFFECTS: ' + onOff(!A.muted), toggleMute, { key: 'M' }],
+      ['MUSIC: ' + onOff(MUS.on), toggleMusic, { key: 'N' }]
+    ]],
+    ['MATCH', [
+      T && ['AIM: ' + aimMode.toUpperCase(), cycleAim],
+      !story && !guest && ['RESET TARGETS', () => { pauseOpen = false; resetTargets(); }, { key: 'R' }],
+      !guest && ['DEBUG MENU', () => { pauseOpen = false; dbg.open = true; }, { key: 'F9' }]
+    ]]
+  ], [['RESUME', () => { pauseOpen = false; }, { sel: true, key: 'P' }], [leaveLabel(), askQuit]]);
+}
+function drawDebugMenu(g, T) {
+  const p = player, flag = (name, k) => [name, () => { dbg[k] = !dbg[k]; }, { on: dbg[k] }], live = () => enemies.filter(e => !e.dead), kill = boss => { for (const e of live()) if (boss || !e.c.boss) destroyTank(e, false); };
+  const endless = story && story.endless, W = WEATHER[curMap.style];
+  drawMenu(g, T, 'DEBUG MENU', placeLabel(), 0.35, [
+    ['CHEATS', [
+      flag('NO DAMAGE', 'god'), flag('FAST ENGINE', 'accel'), 
+      ['FAST RELOAD', () => { dbg.reload = !dbg.reload; if (dbg.reload) p.reload = 0; }, { on: dbg.reload }],
+      ['FPS METER', () => { fps.on = !fps.on; }, { on: fps.on }],
+      W && W.rain && ['RAIN', () => { wx.rain = wx.rain ? 0 : W.rain; }, { on: wx.rain > 0 }]
+    ]],
+    ['PLAYER', [
+      ['HEAL', () => { if (state === 'dead') { lives = Math.max(1, lives); respawn(); } player.hp = player.c.hp; player.mod = newMods(); }],
+      ['+1 LIFE', () => { lives = Math.min(LIFE_MAX, lives + 1); if (story) story.lives = lives; }],
+      ['SKILL READY', () => { p.skCD = 0; }],
+      ['ALL BUFFS 30 S', () => { for (const b in p.buffs) p.buffs[b] = 30; }],
+      ['ADD WINGMAN', () => { if (!p.dead) spawnAlly(); }]
+    ]],
+    ['ENEMIES', [
+      ['RESPAWN', () => { spawnEnemies(); banner = null; }],
+      ['KILL ALL', () => kill(false)],
+      ['ADD BOSS', () => spawnBoss()],
+      ['SCAN', () => { scanT = PU.scan.dur; scanMarks = live().map(e => ({ x: e.x, y: e.y, tag: e.c.tag })); }],
+      ['PING', () => { pingT = 2.5; pingMarks = live().map(e => ({ x: e.x, y: e.y })); SFX.ping(); }]
+    ]],
+    ['MATCH', [
+      ['RESET PICKUPS', () => resetPickups()],
+      story && ['+1 UPGRADE', () => { story.pending++; story.lastAnn = story.pending; }],
+      story && ['+1000 SCORE', () => addScore(1000 / (1 + 0.25 * story.stage), p)],
+      endless && ['SKIP WAVE', () => { kill(true); bossTimer = 0; }],
+      endless && ['+1 TANK CHANGE', () => { story.swapPending++; }],
+      story && !endless && ['CLEAR STAGE', () => { if (state === 'play') { kill(true); bossTimer = 0; clearT = 0.6; dbg.open = false; } }]
+    ]]
+  ], [['RESUME', () => { dbg.open = false; }, { sel: true, key: 'P' }], ['BACK TO MENU', () => { dbg.open = false; pauseOpen = true; }, { key: 'ESC' }]]);
 }
 // "are you sure?" before Esc / the GARAGE button throws a game away
 function askQuit() { if (state === 'garage') return; quitAsk = true; pauseOpen = false; upMenu = null; wantFire = 0; touch.stickId = touch.fireId = touch.aimStickId = null; engineUpdate(false, null, 0, 0); SFX.ui(); }
@@ -5048,14 +5054,8 @@ function drawQuitAsk(g, T) {
   drawText(g, t1, x + (w - textW(t1, 2)) / 2, y + 7, '#e6cf6a', 2, null);
   drawText(g, t2, x + (w - textW(t2)) / 2, y + 7 + (T ? 15 : 13), '#bdb8a0', 1, null);
   const by = y + h - bh - 7, bx = Math.round(x + (w - bw * 2 - 8) / 2);
-  const btn = [[T ? 'STAY' : 'ESC  STAY', () => { quitAsk = false; }, true], [T ? 'LEAVE' : 'ENTER  LEAVE', () => { quitAsk = false; toGarage(); }, false]];
   uiButtons.unshift({ x: 0, y: 0, w: VW, h: VH, act: () => {} });   // swallow taps outside the dialog
-  btn.forEach(([lab, act, safe], i) => {
-    const x0 = bx + i * (bw + 8), hov = !T && mouse.x >= x0 && mouse.x < x0 + bw && mouse.y >= by && mouse.y < by + bh;
-    g.fillStyle = safe ? '#4a5a2c' : hov ? '#5a2418' : '#2c140e'; g.fillRect(x0, by, bw, bh); border(x0, by, bw, bh, safe ? '#e6cf6a' : '#d0603a');
-    drawText(g, lab, x0 + (bw - textW(lab)) / 2, by + Math.floor((bh - 5) / 2), safe ? '#fff2b0' : '#ffb090', 1, null);
-    uiButtons.unshift({ x: x0, y: by, w: bw, h: bh, act: () => { act(); SFX.ui(); } });
-  });
+  uiButtons.unshift(drawButton(bx, by, bw, bh, T ? 'STAY' : 'ESC  STAY', () => { quitAsk = false; SFX.ui(); }, { sel: true }), drawButton(bx + bw + 8, by, bw, bh, T ? 'LEAVE' : 'ENTER  LEAVE', () => { quitAsk = false; toGarage(); }, { warn: true }));
 }
 function drawStoryOverlays(g, T) {
   if (state === 'clear' && story) {
@@ -5069,27 +5069,19 @@ function drawStoryOverlays(g, T) {
       for (let i = 0; i < MAX_LIVES; i++) drawHeart(g, Math.round(VW / 2 - MAX_LIVES * 3.5 + i * 7), VH / 2 - 9, i < lives ? '#ff4a3a' : '#3a2a26');
       const nx = last ? 'PLAY AGAIN' : 'NEXT: ' + MAPS[MAP_KEYS[story.stage + 1]].name;
       const h = T ? 17 : 13, bb = [{ label: T ? nx : 'SPACE  ' + nx, act: nextStage, minW: 90 }, { label: T ? 'GARAGE' : 'ESC  GARAGE', act: toGarage, minW: 80 }];
-      const tw = bb.reduce((s, b) => s + Math.max(b.minW, textW(b.label) + 10) + 4, -4);
-      uiButtons.push(...drawButtonRow(bb, Math.round((VW + tw) / 2), Math.round(VH / 2 + 4), h));
+      drawCentredRow(bb, VH / 2 + 4, h);
     }
     if (loading) { const lt = 'GENERATING MAP...'; g.fillStyle = 'rgba(0,0,0,0.6)'; g.fillRect(0, 0, VW, VH); drawText(g, lt, (VW - textW(lt, 2)) / 2, VH / 2 - 5, '#e6cf6a', 2); }
   }
   const showUp = story && story.pending > 0 && !upMenu && state === 'play', showSw = story && story.endless && story.swapPending > 0 && !upMenu && state === 'play';
   const swLb = (T ? '' : 'C  ') + 'CHANGE TANK', swW = textW(swLb) + 14, upLb = story ? (T ? '' : 'U  ') + 'UPGRADE READY' + (story.pending > 1 ? ' x' + story.pending : '') : '', upW = textW(upLb) + 14;
   const pairW = (showUp ? upW : 0) + (showSw ? swW : 0) + (showUp && showSw ? 4 : 0), pairX = T ? Math.round(hudZone.l + (hudZone.r - hudZone.l - pairW) / 2) : Math.round((VW - pairW) / 2);
-  if (showUp) {
-    const lb = upLb, w = upW, h = T ? 16 : 12, x = pairX, y = T ? (boss && !boss.dead ? 44 : 26) : 16;
-    const on = Math.floor(time * 3) % 2;
-    g.fillStyle = on ? '#5a4a10' : '#2c2408'; g.fillRect(x, y, w, h); border(x, y, w, h, '#ffd84a');
-    drawText(g, lb, x + 7, y + Math.floor((h - 5) / 2), on ? '#fff2b0' : '#ffd84a', 1, null);
-    uiButtons.unshift({ x, y, w, h, act: openUpMenu });
-  }
-  if (showSw) {
-    const lb = swLb, w = swW, h = T ? 16 : 12, x = pairX + (showUp ? upW + 4 : 0), y = T ? (boss && !boss.dead ? 44 : 26) : 16, on = Math.floor(time * 3) % 2;
-    g.fillStyle = on ? '#0f4a3a' : '#082a22'; g.fillRect(x, y, w, h); border(x, y, w, h, '#5affc8');
-    drawText(g, lb, x + 7, y + Math.floor((h - 5) / 2), on ? '#d8fff0' : '#5affc8', 1, null);
-    uiButtons.unshift({ x, y, w, h, act: openSwapMenu });
-  }
+  const blink = (label, x, w, act, [dark, lit, col, bright]) => {
+    const h = T ? 16 : 12, y = T ? (boss && !boss.dead ? 44 : 26) : 16, on = Math.floor(time * 3) % 2;
+    g.fillStyle = on ? lit : dark; g.fillRect(x, y, w, h); border(x, y, w, h, col); drawText(g, label, x + 7, y + Math.floor((h - 5) / 2), on ? bright : col, 1, null); uiButtons.unshift({ x, y, w, h, act });
+  };
+  if (showUp) blink(upLb, pairX, upW, openUpMenu, ['#2c2408', '#5a4a10', '#ffd84a', '#fff2b0']);
+  if (showSw) blink(swLb, pairX + (showUp ? upW + 4 : 0), swW, openSwapMenu, ['#082a22', '#0f4a3a', '#5affc8', '#d8fff0']);
   if (upMenu) {
     g.fillStyle = 'rgba(8,10,6,0.72)'; g.fillRect(0, 0, VW, VH);
     const s1 = VW > 400 ? 2 : 1, t1 = upMenu.swap ? 'CHANGE TANK' : 'UPGRADE UNLOCKED', n = upMenu.choices.length;
@@ -5151,7 +5143,7 @@ function drawGarage() {
   }
   let yy = py + ph + 5;
   const at = isStory && storySave ? Math.min(storySave.stage, MAP_KEYS.length - 1) : 0;
-  const sl = isStory ? `STAGE ${at + 1} OF ${MAP_KEYS.length}: ${MAPS[MAP_KEYS[at]].name}` : mapSeed ? 'SEED  ' + mapSeed : 'CLASSIC MAP';
+  const sl = isStory ? `STAGE ${at + 1} OF ${MAP_KEYS.length}: ${MAPS[MAP_KEYS[at]].name}` : (mapSeed ? 'SEED  ' + mapSeed : 'CLASSIC MAP') + (wx.rain && !loading ? '  -  RAIN' : '');
   drawText(g, sl, mx + (mw - textW(sl)) / 2, yy, mapSeed && !isStory ? '#f2e08a' : '#8f9a78', 1, null);
   if (mapSeed && !isStory) garageBtns.push({ x: mx + 4, y: yy - 2, w: mw - 8, h: 9, act: () => { netCopy(mapSeed); showBanner('SEED ' + mapSeed + ' COPIED', 1.5); } });
   yy += 9;
@@ -5770,7 +5762,7 @@ function frame(now) {
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
-window.__game = { get isTouch() { return isTouch; }, get pauseOpen() { return pauseOpen; }, LIT, LO, setLights, lightPatch, fps, flashes, collectLights, WEATHER, addMark, get marks() { return { x: tmX, k: tmK, i: tmI }; }, get mapName() { return curMap.name; }, waterAt, DRY, WADE, get storySave() { return storySave; }, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
+window.__game = { get isTouch() { return isTouch; }, get pauseOpen() { return pauseOpen; }, LIT, LO, setLights, lightPatch, fps, flashes, collectLights, wx, get buttons() { return uiButtons; }, get view() { return [VW, VH]; }, cycleUiSize, rollWeather,  addMark, get marks() { return { x: tmX, k: tmK, i: tmI }; }, get mapName() { return curMap.name; }, waterAt, DRY, WADE, get storySave() { return storySave; }, isSoft, softMul, viewOf, canSee, storm, DEEP: () => DEEP, startDive, get visPoly() { return visPoly; }, get playMode() { return playMode; }, toggleMode, gfx: () => ({ props: props.length, solids: solids.length, sprites: spriteLRU.size, max: SPR_MAX }), props: () => props, drawSlab, liftX, liftY, viewAt: setView, BOSSES, get story() { return story; }, get quitAsk() { return quitAsk; }, startEndless, openSwapMenu, get upMenu2() { return upMenu; }, mapPreview, setSeed, get mapSeed() { return mapSeed; }, get REACH() { return REACH; }, NAV, strikes, get NET() { return NET; }, get peer() { return peer; }, netHost, netHostManualAccept, netJoinStart, netJoin, netStartGame, netSetCls, get netInput() { return netInput; }, toGarage, startStory, kill: t => destroyTank(t, false), get upMenu() { return upMenu; }, pickUpgrade, spawnAlly, get allies() { return allies; }, nextStage, addScore, get lives() { return lives; }, get state() { return state; }, get player() { return player; }, enemies, get stats() { return stats; }, get camX() { return camX; }, get camY() { return camY; },
   get WPX() { return WPX; }, get UIPX() { return UIPX; }, solids: () => solids, crates, buildWorld, deploy, MAPS, tankPoly, sat, polyInfo, touch, aimWorld, pivotOf, setMode: m => mode = m, zoomBy, selectAmmo, get lock() { return lock; }, get moveOrder() { return moveOrder; }, kits, powerups, spawnBoss, get boss() { return boss; }, shells, makeTank, drawTank, AMMO, dbg, get scanT() { return scanT; }, isRoad, walkable, get kb() { return kb; }, castRayPub: (...a) => castRay(...a), get terrain() { return terrain; }, bushes, setAim: m => aimMode = m, setVision: v => vision = v, findPath, showEnemy };
 }
 // installable app + offline play when hosted over https (GitHub Pages); ignored everywhere else

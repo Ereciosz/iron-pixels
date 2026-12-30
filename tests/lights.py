@@ -49,9 +49,13 @@ with sync_playwright() as pw:
     # headlights only where the weather is bad
     n = {}
     for m in ('meadow', 'swamp', 'winter', 'city', 'factory'):
-        pg.evaluate(f"{G}.buildWorld('{m}')"); pg.evaluate(f"{G}.deploy('light')"); pg.wait_for_timeout(500); n[m] = pg.evaluate(f"{G}.collectLights().filter(l => l.o > 0).length")
+        pg.evaluate(f"{G}.buildWorld('{m}')"); pg.evaluate(f"{G}.wx.rain = 1; {G}.deploy('light')"); pg.wait_for_timeout(500); n[m] = pg.evaluate(f"{G}.collectLights().filter(l => l.o > 0).length")
     check('headlights in rain, snow and smoke', n['meadow'] == 0 and all(n[k] >= 1 for k in n if k != 'meadow'), str(n))
-    check('rain and snow', pg.evaluate(f"!!({G}.WEATHER.city.rain && {G}.WEATHER.swamp.rain && {G}.WEATHER.winter.snow && !{G}.WEATHER.desert)"))
+    pg.evaluate(f"{G}.buildWorld('city'); {G}.wx.rain = 0; {G}.deploy('light')"); pg.wait_for_timeout(400); check('dry city: daylight, no headlights', pg.evaluate(f"{G}.collectLights().filter(l => l.o > 0).length") == 0)
+    # weather comes from the seed: the same seed always gives the same weather, and about half of the seeds are wet
+    r = pg.evaluate(f"""() => {{ const G = {G}, w = {{}}; for (const k of ['swamp~AAA', 'swamp~BBB', 'swamp~AAA', 'desert~AAA']) {{ G.buildWorld(k); (w[k] = w[k] || []).push(G.wx.rain); for (let i = 0; i < 5; i++) {{ G.rollWeather(); w[k].push(G.wx.rain); }} }}
+      G.buildWorld('swamp'); let wet = 0; for (let i = 0; i < 400; i++) {{ G.rollWeather(); if (G.wx.rain) wet++; }} return {{ same: Object.values(w).every(v => new Set(v).size === 1), desert: w['desert~AAA'][0], wet: wet / 400 }}; }}""")
+    check('rain depends on the seed', r['same'] and r['desert'] == 0 and 0.35 < r['wet'] < 0.65, str(r))
 
     # losing the GPU context must not stop the game
     pg.evaluate(f"{G}.LIT.ext = {G}.LIT.cv.getContext('webgl').getExtension('WEBGL_lose_context'); {G}.LIT.ext.loseContext()"); pg.wait_for_timeout(400); off = pg.evaluate(f'!{G}.LIT.ok')
