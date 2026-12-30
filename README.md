@@ -12,8 +12,8 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
 | ![Ruined City](docs/combat.png) | ![Scorched Oasis](docs/desert.png) |
 | **Black Mire: wading through the river** | **Boss fight: Sirocco** |
 | ![Black Mire](docs/swamp.png) | ![Boss fight](docs/boss.png) |
-| **Frozen Pass on a phone** | |
-| ![Phone](docs/phone.png) | |
+| **Destroyed Factory by firelight** | **Frozen Pass on a phone** |
+| ![Destroyed Factory](docs/factory.png) | ![Phone](docs/phone.png) |
 
 ## What's in it
 
@@ -36,6 +36,7 @@ A retro pixel-art, top-down tank game inspired by World of Tanks. The whole game
   - **Combat** and **Training:** free play.
 - **Maps:** 6 hand-made maps, plus random maps from a 6-character seed. The same seed gives the same map on every device, so you can share a seed with a friend.
 - **Ground matters:** ice, oil, dune sand and mud change how you drive. In the swamp you can wade through the river at a crawl, or look for a bridge.
+- **Light and weather:** normal-mapped lights with real shadows (muzzle flashes, explosions, fires, headlights), rain and snow. They switch off in the menu.
 - **Fog of war and spotting:** camouflage, bushes, view range and a "you've been spotted" warning lamp.
 - **Pickups:** repair kits, scan, speed boost, faster reload, shield, and a wingman (an AI ally tank).
 - **Phone controls:** drive stick, 3 aim modes, hold-to-move, pause menu and a UI size setting.
@@ -91,7 +92,7 @@ No build step: edit `index.html` and open it in a browser.
 
 ```bash
 pip install playwright && python -m playwright install chromium
-tests/run_all.sh          # syntax check + smoke test + desert/swamp test (COOP=1 adds the co-op test)
+tests/run_all.sh          # syntax check + smoke, desert/swamp and light/weather tests (COOP=1 adds the co-op test)
 ```
 
 GitHub Actions runs the same checks on every push (see `.github/workflows/test.yml`).

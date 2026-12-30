@@ -1,5 +1,13 @@
 # Changelog
 
+## v19.0: light and weather
+- Normal maps on everything: ground, walls, houses, trees, rocks, crates and tanks. Light catches slopes, bricks, ruts and armour edges.
+- Dynamic lights: muzzle flashes, explosions, tracers, flames, burning wrecks, the factory fires and the recon flare. In rain, snow, smoke and sandstorms tanks drive with headlights. The air itself lights up a little, so beams are visible.
+- Dynamic shadows: houses, walls, trees, crates and tanks block these lights.
+- Weather: rain over Ruined City and Black Mire (with a quiet rain sound), snow on Frozen Pass. Daylight is a bit dimmer there and in the factory. Weather changes looks only, not driving or spotting.
+- Track prints are as wide as the real tracks, turn with the tank and show the links: light 3, medium 4, heavy 6, bosses up to 8 pixels.
+- New menu switch LIGHTS ON/OFF. Without WebGL, or below 27 fps for six seconds, the game turns the lights off by itself.
+
 ## v18.2
 - Heavy tank (IS-2): longer hull with a real engine deck, and the turret sits further forward. The hitbox grows with it (37 instead of 30 long). Your heavy wingman gets the same hull; the enemy Tiger is unchanged.
 - Black Mire: tanks can wade through the river and the ponds at about 28% speed with slow turns. Enemies do it too, but take a bridge when one is near. The oasis in the desert still blocks tanks.

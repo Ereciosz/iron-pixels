@@ -22,6 +22,7 @@ with sync_playwright() as pw:
     pg.on('pageerror', lambda e: errs.append(str(e)))
     pg.goto(URL); pg.wait_for_timeout(1000)
     check('boots into the garage', pg.evaluate(f'{G}.state') == 'garage')
+    pg.evaluate(f'{G}.LIT.on = false; {G}.LIT.pinned = true')   # headless has no GPU: lights are checked in tests/lights.py
 
     for m in pg.evaluate(f'Object.keys({G}.MAPS)'):
         pg.evaluate(f"{G}.buildWorld('{m}')")

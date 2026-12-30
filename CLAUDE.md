@@ -21,6 +21,9 @@ Key facts:
   - **`Block`:** integer height maps for walls, buildings, crates and supply boxes. A face function paints the south wall, its `.side` paints the east and west walls. `buildProps()` picks the painter and heights from the `BUILD` table (one row per theme).
   - **Slabs:** `Block.slab()` and `fieldSlab()` cut a model into one-pixel layers in one atlas canvas; `drawSlab()` stacks them in perspective. City houses set `b.base` (solid height, drawn as flat walls) and `b.parts` (small layers for roof fittings) to save draw calls.
   - `genTerrain()` writes colour plus a height map, then lights it. Per-pixel loops read noise from the row buffers `B1`..`B5` (`noise.row()`), because single noise calls are several times slower. `ROADM` and `ICE` affect gameplay: do not change them for looks.
+- **Light pass** (`LIT`, `collectLights()`, `drawLights()`, in section 24): every sprite canvas carries a normal picture next to its colours (tank sprites: right half, slabs: lower half; red/green = normal, blue = height x `NH`, 255 = water). While `NRM` is 1, `drawSlab()`/`drawSpr()` draw those into `LIT.ncv`. A small WebGL canvas lights them, takes shadows from a height map of the world (`LIT.heights()`) and from tank boxes, and is drawn back with `color-dodge` and `lighter`. It must stay optional: no WebGL, lost context and LIGHTS OFF all have to work. New light: push to `flashes`, or add it in `collectLights()`. New prop or sprite: fill its normals with `encN()`.
+- **Weather:** `WEATHER` per style, `drawPrecip()`. Looks only. `AMBIENT` dims the daylight and turns headlights on.
+- **Track prints:** `addMark(x, y, angle, width)`, stamps from `markAtlas()`.
 - **`CLASSES`** holds the shared stats. **`PLAYER_TUNE` + `playerBase()`** add player-only tweaks (heavy-tank buff). Enemy-only vehicles: `CLASSES.spg` and `CLASSES.recon`.
 - **Per-class ammo** is in `CLASSES.<k>.ammo`, and `AM(t, i)` looks it up. Limited shells use `max`, counted in `t.ammoLeft`.
 - **Skills:** `SKILLS`, `skillOf()`, `activateSkill()`, `updateSkill()`.
@@ -33,9 +36,9 @@ Key facts:
 
 ## Testing
 ```bash
-tests/run_all.sh     # syntax + tests/smoke.py + tests/maps.py; COOP=1 adds the frozen tests/coop.py
+tests/run_all.sh     # syntax + tests/smoke.py + tests/maps.py + tests/lights.py; COOP=1 adds the frozen tests/coop.py
 ```
-CI runs the same checks on every push. Add a check to `tests/smoke.py` (or `tests/maps.py` for desert/swamp rules) for any new feature that can be verified headless.
+CI runs the same checks on every push. Add a check to `tests/smoke.py` (or `tests/maps.py` for desert/swamp rules, `tests/lights.py` for light and weather) for any new feature that can be verified headless.
 
 ## Publishing
 GitHub Pages serves the `main` branch root. Pushing to `main` deploys. Update `CHANGELOG.md` with each change.
